@@ -16,6 +16,8 @@ namespace Server {
 
 namespace {
 const char* const API = "https://api.playit.gg";
+// We run the official playit agent, so we register as it does (this is the release we download).
+const char* const kAgentVersion = "playit 2.1.0";
 const char* const RELEASES = "https://github.com/playit-cloud/playit-agent/releases/latest/download/";
 
 QString assetName()
@@ -162,7 +164,7 @@ void Playit::startLink(std::function<void(const QString&, const QString&)> done)
 {
     m_code = QString::fromLatin1(QByteArray::number(QRandomGenerator::global()->generate64(), 16).rightJustified(12, '0').left(12));
     m_polls = 0;
-    post("/claim/setup", { { "code", m_code }, { "agent_type", "self-managed" }, { "version", "turbomc-server" } }, {},
+    post("/claim/setup", { { "code", m_code }, { "agent_type", "assignable" }, { "version", kAgentVersion } }, {},
          [this, done = std::move(done)](const QString& error, const QJsonValue&) {
              if (!error.isEmpty()) {
                  done(error, {});
@@ -187,7 +189,7 @@ void Playit::pollLink()
         return;
     }
     m_busy = true;
-    post("/claim/setup", { { "code", m_code }, { "agent_type", "self-managed" }, { "version", "turbomc-server" } }, {},
+    post("/claim/setup", { { "code", m_code }, { "agent_type", "assignable" }, { "version", kAgentVersion } }, {},
          [this](const QString& error, const QJsonValue& data) {
              m_busy = false;
              const QString s = data.toString();
