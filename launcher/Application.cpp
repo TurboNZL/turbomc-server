@@ -320,7 +320,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
           { "show-window", "Show the main launcher window (useful in combination with --launch)" },
           { { "I", "import" }, "Import instance or resource from specified local path or URL", "url" },
           { "show", "Opens the window for the specified instance (by instance ID)", "show" },
-          { "serve", "Run with no window and listen for a UI on a local socket (see server/ApiServer.h)" } });
+          { "serve", "Run with no window and listen for a UI on a local socket (see server/ApiServer.h)" },
+          { "exit-when-idle", "With --serve: quit once no UI is connected and no server is running" } });
     // Has to be positional for some OS to handle that properly
     parser.addPositionalArgument("URL", "Import the resource(s) at the given URL(s) (same as -I / --import)", "[URL...]");
 
@@ -335,6 +336,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     m_instanceIdToShowWindowOf = parser.value("show");
     m_showMainWindow = parser.isSet("show-window");
     m_serveApi = parser.isSet("serve");
+    m_exitWhenIdle = parser.isSet("exit-when-idle");
 
     for (const auto& url : parser.values("import")) {
         m_urlsToImport.append(normalizeImportUrl(url));
@@ -1314,6 +1316,7 @@ void Application::performMainStartupAction()
     m_status = Application::Initialized;
     if (m_serveApi) {
         auto* api = new Server::ApiServer(this);
+        api->setExitWhenIdle(m_exitWhenIdle);
         QString error;
         if (!api->listen(&error)) {
             qCritical() << "Could not listen on" << Server::ApiServer::socketPath() << ":" << error;

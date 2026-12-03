@@ -73,6 +73,22 @@ QString propertiesPath(MinecraftInstance* instance)
 ApiServer::ApiServer(QObject* parent) : QObject(parent)
 {
     connect(&m_server, &QLocalServer::newConnection, this, &ApiServer::onNewConnection);
+    m_idleTimer.setInterval(2000);
+    connect(&m_idleTimer, &QTimer::timeout, this, [this] {
+        bool busy = !m_clients.isEmpty();
+        auto list = APPLICATION->instances();
+        for (int i = 0; !busy && i < list->count(); ++i) {
+            if (auto* instance = list->at(i)) {
+                busy = instance->serverProcess()->state() != Process::State::Stopped;
+            }
+        }
+        // three quiet checks in a row, so a UI restarting is not cut off
+        m_idleChecks = busy ? 0 : m_idleChecks + 1;
+        if (m_idleChecks >= 3) {
+            qInfo() << "No UI connected and no server running; quitting.";
+            APPLICATION->quit();
+        }
+    });
 }
 
 QString ApiServer::socketPath()
@@ -98,6 +114,9 @@ bool ApiServer::listen(QString* error)
             *error = m_server.errorString();
         }
         return false;
+    }
+    if (m_exitWhenIdle) {
+        m_idleTimer.start();
     }
     watchInstances();
     connect(APPLICATION->instances(), &InstanceList::instancesChanged, this, [this] {

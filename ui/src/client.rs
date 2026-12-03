@@ -64,6 +64,7 @@ impl Client {
                 let core = find_core().ok_or("could not find the turbomc-server core program (set TURBOMC_CORE to its path)")?;
                 std::process::Command::new(&core)
                     .arg("--serve")
+                    .arg("--exit-when-idle")
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())

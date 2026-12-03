@@ -7,6 +7,7 @@
 #include <QLocalServer>
 #include <QPointer>
 #include <QSet>
+#include <QTimer>
 
 class QLocalSocket;
 class MinecraftInstance;
@@ -28,6 +29,8 @@ class ApiServer : public QObject {
     /// Starts listening. Returns false and fills `error` on failure.
     bool listen(QString* error);
     static QString socketPath();
+    /// Quit once no UI is connected and no server is running (checked every few seconds, so a UI can reconnect).
+    void setExitWhenIdle(bool on) { m_exitWhenIdle = on; }
 
    private:
     void onNewConnection();
@@ -48,6 +51,9 @@ class ApiServer : public QObject {
     QHash<QLocalSocket*, QByteArray> m_buffers;
     QSet<QString> m_watched;
     int m_nextTask = 1;
+    bool m_exitWhenIdle = false;
+    QTimer m_idleTimer;
+    int m_idleChecks = 0;
 };
 
 }  // namespace Server

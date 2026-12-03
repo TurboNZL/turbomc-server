@@ -31,3 +31,6 @@ Events: `console.line {server, text, level}`, `server.state {server, state}` (st
 Java: each server records the Java it needs when it is installed; the core scans the usual places (`/usr/lib/jvm`, `~/.sdkman`, `~/.jdks`, ...) and picks the exact major version or the next newer one. A per-server Java path override wins.
 
 Not in the API yet: Modrinth mods and plugins, worlds, notes, playit.gg, port tools, settings.
+
+
+`--serve --exit-when-idle`: the core quits by itself once no UI is connected and no server is running. The new window passes it when it starts the core, so closing the window never leaves a stray process, and never kills a server that is still running.
