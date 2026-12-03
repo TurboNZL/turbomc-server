@@ -39,7 +39,8 @@ install_pkgs() {
     command -v rustup >/dev/null && rustup default stable >/dev/null 2>&1 || true
   elif command -v apt-get >/dev/null; then
     say "Installing build tools (asks for your password once)"
-    sudo apt-get update -qq
+    # an unrelated broken apt source (missing key etc.) must not stop us
+    sudo apt-get update -qq || echo "(apt update had a problem with one of your package sources, carrying on with what is already known)"
     sudo apt-get install -y build-essential cmake ninja-build pkg-config extra-cmake-modules git curl \
       libcmark-dev cmark libarchive-dev libqrencode-dev libtomlplusplus-dev zlib1g-dev libgl-dev libvulkan-dev \
       openjdk-17-jdk-headless python3-pip libxkbcommon-x11-dev libwayland-dev libfontconfig-dev mesa-vulkan-drivers libvulkan1
