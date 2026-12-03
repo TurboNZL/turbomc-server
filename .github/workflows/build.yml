@@ -9,9 +9,19 @@ on:
 permissions:
   contents: write # needed to publish the rolling "nightly" release
 
+env:
+  APT_DEPS: >-
+    build-essential cmake ninja-build pkg-config extra-cmake-modules
+    libcmark-dev cmark libarchive-dev libqrencode-dev libtomlplusplus-dev zlib1g-dev
+    libgl-dev libvulkan-dev libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0
+    libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0
+    libegl-dev libfontconfig1-dev dpkg-dev
+
+# The C++ core and the Rust window build at the same time on two runners, each with its own cache
+# (ccache for C++, cargo's registry and target folder for Rust). A third job puts them together.
 jobs:
-  linux:
-    name: Linux (.deb)
+  core:
+    name: Core (C++)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -22,12 +32,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config extra-cmake-modules \
-            libcmark-dev cmark libarchive-dev libqrencode-dev libtomlplusplus-dev zlib1g-dev \
-            libgl-dev libvulkan-dev libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 \
-            libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 \
-            libegl-dev libfontconfig1-dev dpkg-dev
+          sudo apt-get install -y --no-install-recommends $APT_DEPS ccache
 
       - name: Install Qt 6.8
         uses: jurplel/install-qt-action@v4
@@ -36,6 +41,12 @@ jobs:
           modules: qtnetworkauth
           cache: true
 
+      - name: Cache compiled C++
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: core-${{ runner.os }}
+          max-size: 600M
+
       - name: Configure
         run: |
           # JDK 17 is needed because the bundled Java helper jars target Java 7.
@@ -43,23 +54,83 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DLauncher_QT_VERSION_MAJOR=6 \
             -DBUILD_TESTING=OFF
 
       - name: Build
         run: cmake --build build
 
+      - name: Install into a folder (keeps file permissions inside the archive)
+        run: |
+          cmake --install build --prefix stage >/dev/null
+          tar -C stage -czf core-stage.tar.gz .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-stage
+          path: core-stage.tar.gz
+          retention-days: 1
+
+  window:
+    name: Window (Rust)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build the window (Rust)
-        run: |
-          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libxcb1-dev libvulkan-dev
-          cargo build --release --manifest-path ui/Cargo.toml
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ui
 
-      - name: Package .deb
+      - name: Install build dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-dev libxkbcommon-dev libwayland-dev libfontconfig-dev libfontconfig1-dev libxcb1-dev libvulkan-dev libgl-dev libegl-dev
+
+      - name: Build the window
+        run: cargo build --release --manifest-path ui/Cargo.toml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window
+          path: ui/target/release/turbomc-ui
+          retention-days: 1
+
+  package:
+    name: Package and publish
+    needs: [core, window]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (the packager looks at the core's libraries)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $APT_DEPS
+
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.3
+          modules: qtnetworkauth
+          cache: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: window
+          path: window
+
+      - name: Package .deb and tarball
+        run: |
+          mkdir stage && tar -C stage -xzf core-stage.tar.gz
           VERSION="0.1.0~git$(date -u +%Y%m%d).${GITHUB_SHA::7}"
-          scripts/package-linux.sh build "$QT_ROOT_DIR" "$VERSION" dist ui/target/release/turbomc-ui
+          scripts/package-linux.sh stage "$QT_ROOT_DIR" "$VERSION" dist window/turbomc-ui
           ls -la dist
 
       - uses: actions/upload-artifact@v4

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a .deb with Qt bundled (so it does not depend on the distro's Qt version).
 #
-#   scripts/package-linux.sh <build-dir> <qt-dir> <version> <out-dir> [path to the turbomc-ui binary]
+#   scripts/package-linux.sh <build-dir or install prefix> <qt-dir> <version> <out-dir> [path to the turbomc-ui binary]
 #
 # With the UI binary, `turbomc-server` opens the new window (which starts the core in the background) and the old Qt window
 # stays available as `turbomc-server-classic`. Without it, `turbomc-server` is the old Qt window.
@@ -24,7 +24,12 @@ ROOT=$STAGE/pkg
 mkdir -p "$ROOT/$APP" "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share"
 
 echo "== install"
-cmake --install "$BUILD" --prefix "$ROOT/$APP" >/dev/null
+if [ -f "$BUILD/CMakeCache.txt" ]; then
+    cmake --install "$BUILD" --prefix "$ROOT/$APP" >/dev/null
+else
+    # <build-dir> is an install prefix made earlier by `cmake --install` (CI builds and packages on different machines)
+    cp -a "$BUILD/." "$ROOT/$APP/"
+fi
 rm -f "$ROOT/$APP"/share/TurboMCServer/NewLaunch*.jar   # client-launch helpers, unused by a server manager
 
 echo "== bundle Qt and private libraries"
