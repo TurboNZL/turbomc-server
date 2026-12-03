@@ -16,6 +16,7 @@ class Task;
 namespace Server {
 
 class Playit;
+class Upnp;
 
 /// A local JSON API for UIs. One JSON object per line over a local socket.
 ///
@@ -49,6 +50,7 @@ class ApiServer : public QObject {
     QJsonObject describe(MinecraftInstance* instance) const;
     MinecraftInstance* find(const QJsonObject& params, QString* error) const;
 
+    Upnp* m_upnp = nullptr;
     Playit* m_playit = nullptr;
     QLocalServer m_server;
     QList<QLocalSocket*> m_clients;

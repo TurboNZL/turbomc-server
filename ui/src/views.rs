@@ -1,6 +1,11 @@
 //! Turns the app state into screens. Everything here is built from TurboUI blocks and theme tokens.
 use crate::app::{App, Dialog, Page, Screen};
-use turboui_core::{button, checkbox, col, cube, icon, label, progress, row, spacer, surface, text_input, Align, ButtonKind, Color, Node, Theme};
+use turboui_core::{button, checkbox, col, cube, dialog_at, icon, label, progress, row, spacer, surface, text_input, Align, ButtonKind, Color, Node, Theme};
+
+/// Animated hover amount (0 to 1) of an element.
+fn hv(app: &App, id: &str) -> f32 {
+    app.hover_amount(id)
+}
 
 fn hov(app: &App, id: &str) -> bool {
     app.hovered.as_deref() == Some(id)
@@ -22,8 +27,8 @@ fn tool(app: &App, id: &str, ico: &str, text: &str, enabled: bool) -> Node {
         .child(label(text).size(t.num("text_md")).color(c));
     if enabled {
         n = n.id(id);
-        if hov(app, id) {
-            n = n.bg(t.role("hover"));
+        if hv(app, id) > 0.01 {
+            n = n.bg(t.role("hover").faded(hv(app, id)));
         }
     }
     n
@@ -65,21 +70,16 @@ pub fn root(app: &App) -> Node {
             Screen::Server(..) => server_screen(app),
         }
     };
-    let mut page = col().bg(t.role("view")).child(content.grow(1.0));
-    let fade = 1.0 - app.anim.screen_k();
-    if fade > 0.01 {
-        // new screen or page: fade in from the background colour
-        let v = t.role("view");
-        page = page.child(col().overlay().bg(Color::rgba(v.r, v.g, v.b, (255.0 * fade) as u8)));
-    }
-    if let Some((text, since)) = &app.toast {
-        let k = crate::anim::toast_k(since.elapsed());
+    let p = app.amount("screen", 1.0);
+    let mut page = col().bg(t.role("view")).child(content.grow(1.0).opacity(p).translate(0.0, (1.0 - p) * 10.0));
+    if let Some((text, _)) = &app.toast {
+        let k = app.amount("toast", 0.0);
         page = page.child(
-            col().overlay().align(Align::Center).justify(turboui_core::Justify::End).pad(40.0 - 22.0 * (1.0 - k))
+            col().overlay().align(Align::Center).justify(turboui_core::Justify::End).pad(40.0).opacity(k).translate(0.0, (1.0 - k) * 24.0)
                 .child(surface(t, row().pad_xy(18.0, 10.0).child(label(text.clone()).size(t.num("text_md")).color(t.role("text"))), 18.0)),
         );
     }
-    if let Some(d) = &app.dialog {
+    if let Some(d) = app.dialog.as_ref().or(app.last_dialog.as_ref()) {
         page = page.child(dialog_view(app, d));
     }
     page
@@ -91,7 +91,7 @@ fn disconnected(app: &App, err: &str) -> Node {
         .child(cube(72.0, t.role("accent")))
         .child(label("Can't reach the TurboMC core").bold().size(t.num("text_lg")).color(t.role("text")))
         .child(label(err.to_string()).size(t.num("text_md")).color(t.role("muted")))
-        .child(button(t, "retry", "Try again", ButtonKind::Primary, hov(app, "retry"), true))
+        .child(button(t, "retry", "Try again", ButtonKind::Primary, hv(app, "retry"), true))
 }
 
 // ---------------------------------------------------------------- the list of servers
@@ -131,8 +131,8 @@ fn list_screen(app: &App) -> Node {
                 );
             if app.selected == Some(i) {
                 n = n.bg(t.role("selection")).border(1.0, t.role("accent"));
-            } else if hov(app, &id) {
-                n = n.bg(t.role("hover"));
+            } else if hv(app, &id) > 0.01 {
+                n = n.bg(t.role("hover").faded(hv(app, &id)));
             }
             n
         }))
@@ -206,7 +206,7 @@ fn properties_page(app: &App) -> Node {
     let list = col().gap(2.0).children(rows);
     col().grow(1.0).gap(8.0)
         .child(col().grow(1.0).pad(6.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).child(col().grow(1.0).child(list).scroll_area("props", app.scroll_of("props"))))
-        .child(row().gap(8.0).child(spacer()).child(button(t, "props:save", "Save changes", ButtonKind::Primary, hov(app, "props:save"), true)))
+        .child(row().gap(8.0).child(spacer()).child(button(t, "props:save", "Save changes", ButtonKind::Primary, hv(app, "props:save"), true)))
 }
 
 fn fmt_size(bytes: u64) -> String {
@@ -230,8 +230,8 @@ fn backups_page(app: &App) -> Node {
             .child(label(fmt_size(b.size)).size(t.num("text_sm")).color(t.role("muted")));
         if app.backup_sel == Some(i) {
             r = r.bg(t.role("selection"));
-        } else if hov(app, &id) {
-            r = r.bg(t.role("hover"));
+        } else if hv(app, &id) > 0.01 {
+            r = r.bg(t.role("hover").faded(hv(app, &id)));
         }
         r
     });
@@ -245,10 +245,10 @@ fn backups_page(app: &App) -> Node {
     let stopped = app.open_server().map_or(true, |s| !s.running());
     col().grow(1.0).gap(8.0)
         .child(row().gap(8.0)
-            .child(button(t, "bk:create", "Create backup", ButtonKind::Primary, hov(app, "bk:create"), true))
+            .child(button(t, "bk:create", "Create backup", ButtonKind::Primary, hv(app, "bk:create"), true))
             .child(spacer())
-            .child(button(t, "bk:restore", "Restore", ButtonKind::Normal, hov(app, "bk:restore"), sel && stopped))
-            .child(button(t, "bk:delete", "Delete", ButtonKind::Danger, hov(app, "bk:delete"), sel)))
+            .child(button(t, "bk:restore", "Restore", ButtonKind::Normal, hv(app, "bk:restore"), sel && stopped))
+            .child(button(t, "bk:delete", "Delete", ButtonKind::Danger, hv(app, "bk:delete"), sel)))
         .child(col().grow(1.0).pad(6.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).child(body))
         .child(label(if stopped { "Backups are zip files of the world folders." } else { "Stop the server to restore a backup." }).size(t.num("text_sm")).color(t.role("muted")))
 }
@@ -260,7 +260,7 @@ fn version_page(app: &App) -> Node {
     let busy = app.task.is_some();
     let sw_buttons = row().gap(6.0).children(app.software.iter().enumerate().map(|(i, (_, name))| {
         let kind = if i == f.software { ButtonKind::Primary } else { ButtonKind::Normal };
-        button(t, &format!("vsw:{i}"), name, kind, hov(app, &format!("vsw:{i}")), !busy)
+        button(t, &format!("vsw:{i}"), name, kind, hv(app, &format!("vsw:{i}")), !busy)
     }));
     let list_body: Node = if f.loading {
         col().pad(12.0).child(label("Loading versions...").size(t.num("text_md")).color(t.role("muted")))
@@ -277,8 +277,8 @@ fn version_page(app: &App) -> Node {
             }
             if f.version.as_deref() == Some(v.as_str()) {
                 r = r.bg(t.role("selection"));
-            } else if hov(app, &id) {
-                r = r.bg(t.role("hover"));
+            } else if hv(app, &id) > 0.01 {
+                r = r.bg(t.role("hover").faded(hv(app, &id)));
             }
             r
         }))
@@ -286,7 +286,7 @@ fn version_page(app: &App) -> Node {
     let list = col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip()
         .child(col().child(list_body).scroll_area("vversions", app.scroll.get("vversions").copied().unwrap_or(0.0)));
     let status: Node = match &app.task {
-        Some(task) => col().gap(4.0).child(progress(t, app.anim.shown_progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+        Some(task) => col().gap(4.0).child(progress(t, app.amount("progress", 0.0), 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
         None => col().child(label(if server.running() { "Stop the server before changing its version." } else { "Your world and settings are kept; the world is backed up first." }).size(t.num("text_sm")).color(t.role("muted"))),
     };
     col().grow(1.0).gap(8.0)
@@ -295,7 +295,7 @@ fn version_page(app: &App) -> Node {
         .child(row().align(Align::Center).child(label("Minecraft version").size(t.num("text_sm")).color(t.role("muted"))).child(spacer()).child(checkbox(t, "vunstable", f.unstable, "Show snapshots")))
         .child(list)
         .child(status)
-        .child(row().gap(8.0).child(spacer()).child(button(t, "vinstall", "Install this version", ButtonKind::Primary, hov(app, "vinstall"), !busy && !server.running() && f.version.is_some())))
+        .child(row().gap(8.0).child(spacer()).child(button(t, "vinstall", "Install this version", ButtonKind::Primary, hv(app, "vinstall"), !busy && !server.running() && f.version.is_some())))
 }
 
 /// One line of a description: cut at a word and end with an ellipsis. (Text wrapping isn't in TurboUI yet.)
@@ -331,12 +331,12 @@ fn addons_page(app: &App) -> Node {
     let busy = app.task.is_some();
     let tab = |i: usize, text: &str| {
         let id = format!("ad:tab:{i}");
-        button(t, &id, text, if app.addon_tab == i { ButtonKind::Primary } else { ButtonKind::Normal }, hov(app, &id), true)
+        button(t, &id, text, if app.addon_tab == i { ButtonKind::Primary } else { ButtonKind::Normal }, hv(app, &id), true)
     };
     let tabs = row().gap(6.0).child(tab(0, "Installed")).child(tab(1, "Find on Modrinth"));
     let frame = |inner: Node| col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip().child(inner);
     let status: Node = match &app.task {
-        Some(task) => col().gap(4.0).child(progress(t, app.anim.shown_progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+        Some(task) => col().gap(4.0).child(progress(t, app.amount("progress", 0.0), 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
         None => col(),
     };
     let stopped = !server.running();
@@ -360,8 +360,8 @@ fn addons_page(app: &App) -> Node {
                 r = r.child(spacer()).child(label(fmt_size(a.size)).size(t.num("text_sm")).color(t.role("muted")));
                 if app.addon_sel == Some(i) {
                     r = r.bg(t.role("selection"));
-                } else if hov(app, &id) {
-                    r = r.bg(t.role("hover"));
+                } else if hv(app, &id) > 0.01 {
+                    r = r.bg(t.role("hover").faded(hv(app, &id)));
                 }
                 r
             });
@@ -372,8 +372,8 @@ fn addons_page(app: &App) -> Node {
         col().grow(1.0).gap(8.0)
             .child(frame(list))
             .child(row().gap(8.0).child(spacer())
-                .child(button(t, "ad:toggle", toggle_text, ButtonKind::Normal, hov(app, "ad:toggle"), sel.is_some() && stopped))
-                .child(button(t, "ad:remove", "Remove", ButtonKind::Danger, hov(app, "ad:remove"), sel.is_some() && stopped)))
+                .child(button(t, "ad:toggle", toggle_text, ButtonKind::Normal, hv(app, "ad:toggle"), sel.is_some() && stopped))
+                .child(button(t, "ad:remove", "Remove", ButtonKind::Danger, hv(app, "ad:remove"), sel.is_some() && stopped)))
     } else {
         let focused = app.focus.as_deref() == Some("addon-search");
         let list: Node = if app.searching {
@@ -392,8 +392,8 @@ fn addons_page(app: &App) -> Node {
                     .child(label(short(&h.description, 120)).size(t.num("text_sm")).color(t.role("muted")));
                 if app.hit_sel == Some(i) {
                     r = r.bg(t.role("selection"));
-                } else if hov(app, &id) {
-                    r = r.bg(t.role("hover"));
+                } else if hv(app, &id) > 0.01 {
+                    r = r.bg(t.role("hover").faded(hv(app, &id)));
                 }
                 r
             }))
@@ -401,12 +401,12 @@ fn addons_page(app: &App) -> Node {
         let scrolled = col().child(list).scroll_area("hits", app.scroll_of("hits"));
         col().grow(1.0).gap(8.0)
             .child(row().gap(8.0).child(text_input(t, "input:addon-search", app.input("addon-search"), &format!("Search {noun} for Minecraft {}", server.version), focused).grow(1.0))
-                .child(button(t, "ad:search", "Search", ButtonKind::Normal, hov(app, "ad:search"), !app.searching)))
+                .child(button(t, "ad:search", "Search", ButtonKind::Normal, hv(app, "ad:search"), !app.searching)))
             .child(frame(scrolled))
             .child(row().gap(8.0).align(Align::Center)
                 .child(label(if stopped { "Dependencies are added for you. From modrinth.com." } else { "Stop the server before adding anything." }).size(t.num("text_sm")).color(t.role("muted")))
                 .child(spacer())
-                .child(button(t, "ad:install", "Install", ButtonKind::Primary, hov(app, "ad:install"), !busy && stopped && app.hit_sel.is_some())))
+                .child(button(t, "ad:install", "Install", ButtonKind::Primary, hv(app, "ad:install"), !busy && stopped && app.hit_sel.is_some())))
     };
     col().grow(1.0).gap(8.0).child(tabs).child(body).child(status)
 }
@@ -430,7 +430,7 @@ fn notes_page(app: &App) -> Node {
         .child(col().id("input:notes").grow(1.0).pad(10.0).bg(t.role("input_bg")).border(1.0, if focused { t.role("accent") } else { t.role("border") }).radius(t.num("radius_card").min(12.0)).clip()
             .child(col().grow(1.0).child(body).scroll_area("notes", app.scroll_of("notes"))))
         .child(row().gap(8.0).align(Align::Center).child(label("Saved as notes.txt next to the server. Enter starts a new line.").size(t.num("text_sm")).color(t.role("muted"))).child(spacer())
-            .child(button(t, "notes:save", "Save", ButtonKind::Primary, hov(app, "notes:save"), app.notes_dirty)))
+            .child(button(t, "notes:save", "Save", ButtonKind::Primary, hv(app, "notes:save"), app.notes_dirty)))
 }
 
 fn worlds_page(app: &App) -> Node {
@@ -451,8 +451,8 @@ fn worlds_page(app: &App) -> Node {
             r = r.child(spacer()).child(label(fmt_size(*size)).size(t.num("text_sm")).color(t.role("muted")));
             if app.world_sel == Some(i) {
                 r = r.bg(t.role("selection"));
-            } else if hov(app, &id) {
-                r = r.bg(t.role("hover"));
+            } else if hv(app, &id) > 0.01 {
+                r = r.bg(t.role("hover").faded(hv(app, &id)));
             }
             r
         })).scroll_area("worlds", app.scroll_of("worlds")))
@@ -463,8 +463,68 @@ fn worlds_page(app: &App) -> Node {
         .child(row().gap(8.0).align(Align::Center)
             .child(label(if stopped { "Nether and End folders are counted with their world." } else { "Stop the server to change worlds." }).size(t.num("text_sm")).color(t.role("muted")))
             .child(spacer())
-            .child(button(t, "wd:active", "Use this world", ButtonKind::Normal, hov(app, "wd:active"), stopped && sel.map_or(false, |s| !s.2)))
-            .child(button(t, "wd:delete", "Delete", ButtonKind::Danger, hov(app, "wd:delete"), stopped && sel.is_some())))
+            .child(button(t, "wd:active", "Use this world", ButtonKind::Normal, hv(app, "wd:active"), stopped && sel.map_or(false, |s| !s.2)))
+            .child(button(t, "wd:delete", "Delete", ButtonKind::Danger, hv(app, "wd:delete"), stopped && sel.is_some())))
+}
+
+fn network_page(app: &App) -> Node {
+    let t = &app.theme;
+    let n = &app.net;
+    let text = |s: String| label(s).size(t.num("text_md")).color(t.role("text"));
+    let small = |s: String| label(s).size(t.num("text_sm")).color(t.role("muted"));
+    let mut lan = col().gap(3.0);
+    if n.addresses.is_empty() {
+        lan = lan.child(small("This computer does not seem to be on a network.".into()));
+    }
+    for (name, ip) in &n.addresses {
+        lan = lan.child(row().gap(10.0).child(text(format!("{ip}:{}", n.port))).child(small(name.clone())));
+    }
+    let port_line = if n.running {
+        format!("Port {} (the server is running)", n.port)
+    } else if n.port_free {
+        format!("Port {} (free)", n.port)
+    } else {
+        format!("Port {} is used by another program. Stop it or change server-port in Properties.", n.port)
+    };
+    let card = |title: &str, body: Node| col().gap(6.0).pad(12.0).radius(t.num("radius_card").min(12.0)).bg(t.role("console_bg")).border(1.0, t.role("border"))
+        .child(label(title.to_string()).bold().size(t.num("text_md")).color(t.role("text"))).child(body);
+    let internet = if n.upnp_open {
+        let who = if n.external_ip.is_empty() { "your public address".to_string() } else { format!("{}:{}", n.external_ip, n.port) };
+        col().gap(6.0)
+            .child(text(format!("Open. Friends outside your house can join at {who}.")))
+            .child(small("The port stays open on your router until you close it here.".into()))
+            .child(row().child(button(t, "net:close", if n.busy { "Working..." } else { "Close the port" }, ButtonKind::Normal, hv(app, "net:close"), !n.busy)))
+    } else {
+        col().gap(6.0)
+            .child(text("Ask your router to let the internet reach this server (UPnP).".into()))
+            .child(small("Only does something when you press the button.".into()))
+            .child(small("If your router has UPnP switched off, use the playit tunnel in Settings.".into()))
+            .child(row().child(button(t, "net:open", if n.busy { "Working..." } else { "Open the port" }, ButtonKind::Primary, hv(app, "net:open"), !n.busy)))
+    };
+    let mut page = col().grow(1.0).gap(10.0).pad(4.0)
+        .child(card("This server", col().gap(4.0).child(text(port_line))))
+        .child(card("Friends on your home network", lan))
+        .child(card("Friends over the internet", internet));
+    if !n.message.is_empty() {
+        page = page.child(small(n.message.clone()));
+    }
+    page.child(row().child(button(t, "net:refresh", "Refresh", ButtonKind::Normal, hv(app, "net:refresh"), true)))
+}
+
+fn disk_page(app: &App) -> Node {
+    let t = &app.theme;
+    let total = app.disk_total.max(1) as f32;
+    let list = col().gap(2.0).children(app.disk.iter().enumerate().map(|(i, (name, size))| {
+        let frac = (*size as f32 / total).clamp(0.0, 1.0);
+        row().gap(10.0).pad_xy(10.0, 6.0).align(Align::Center)
+            .child(col().w(240.0).child(label(short(name, 34)).size(t.num("text_md")).color(t.role("text"))))
+            .child(col().w(220.0).h(8.0).radius(4.0).bg(t.role("raised")).clip().child(col().w(220.0 * frac).h(8.0).bg(t.role(if i == 0 { "accent" } else { "muted" }))))
+            .child(spacer())
+            .child(label(fmt_size(*size)).size(t.num("text_sm")).color(t.role("muted")))
+    })).scroll_area("disk", app.scroll_of("disk"));
+    col().grow(1.0).gap(8.0)
+        .child(row().pad_xy(6.0, 2.0).child(label(format!("Total: {}", fmt_size(app.disk_total))).bold().size(t.num("text_md")).color(t.role("text"))))
+        .child(col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip().child(list))
 }
 
 fn settings_page(app: &App) -> Node {
@@ -483,19 +543,19 @@ fn settings_page(app: &App) -> Node {
             .child(label("Let friends join from anywhere (playit.gg)").bold().size(t.num("text_md")).color(t.role("text")))
             .child(label("No port forwarding needed. The playit program runs only while this server runs, and only if you turn it on.").size(11.0).color(t.role("muted")));
         if !p.installed {
-            c = c.child(row().gap(8.0).align(Align::Center).child(button(t, "pl:install", if p.busy { "Downloading..." } else { "Install playit" }, ButtonKind::Normal, hov(app, "pl:install"), !p.busy))
+            c = c.child(row().gap(8.0).align(Align::Center).child(button(t, "pl:install", if p.busy { "Downloading..." } else { "Install playit" }, ButtonKind::Normal, hv(app, "pl:install"), !p.busy))
                 .child(label("Downloads the official program from playit-cloud on GitHub.").size(11.0).color(t.role("muted"))));
         } else if !p.linked {
-            c = c.child(row().gap(8.0).align(Align::Center).child(button(t, "pl:link", "Link your playit account", ButtonKind::Normal, hov(app, "pl:link"), p.state != "linking"))
+            c = c.child(row().gap(8.0).align(Align::Center).child(button(t, "pl:link", "Link your playit account", ButtonKind::Normal, hv(app, "pl:link"), p.state != "linking"))
                 .child(label(if p.state == "linking" { format!("Waiting for you to approve: {}", p.claim_url) } else { "Opens playit.gg in your browser.".to_string() }).size(11.0).color(t.role("muted"))));
         } else {
             c = c.child(row().gap(10.0).align(Align::Center)
                 .child(checkbox(t, "pl:toggle", app.pl_enabled, "Open this server to the internet with playit"))
                 .child(spacer())
-                .child(button(t, "pl:unlink", "Unlink account", ButtonKind::Normal, hov(app, "pl:unlink"), true)));
+                .child(button(t, "pl:unlink", "Unlink account", ButtonKind::Normal, hv(app, "pl:unlink"), true)));
             let line = if !p.message.is_empty() { p.message.clone() } else if !app.pl_address.is_empty() { format!("Players join with: {}", app.pl_address) } else { "The address appears here once the server starts.".to_string() };
             if !p.tunnel_url.is_empty() {
-                c = c.child(button(t, "pl:tunnel", "Create a tunnel on playit.gg", ButtonKind::Primary, hov(app, "pl:tunnel"), true));
+                c = c.child(button(t, "pl:tunnel", "Create a tunnel on playit.gg", ButtonKind::Primary, hv(app, "pl:tunnel"), true));
             }
             c = c.child(label(if p.state == "running" && !app.pl_address.is_empty() { format!("Players join with: {}", app.pl_address) } else { line }).size(t.num("text_md")).color(if p.state == "error" { t.role("err") } else { t.role("muted") }));
         }
@@ -509,7 +569,7 @@ fn settings_page(app: &App) -> Node {
                 .child(field("min", "Starting memory (MB)", "Usually the same as the maximum, or empty.", "e.g. 1024", 220.0))
                 .child(field("args", "Extra Java arguments", "Added before -jar. Most servers don't need any.", "", 560.0))
                 .child(field("java", "Java program", "Empty picks the right Java for this Minecraft version automatically.", "automatic", 560.0))))
-        .child(row().gap(8.0).child(spacer()).child(button(t, "set:save", "Save changes", ButtonKind::Primary, hov(app, "set:save"), true)))
+        .child(row().gap(8.0).child(spacer()).child(button(t, "set:save", "Save changes", ButtonKind::Primary, hv(app, "set:save"), true)))
 }
 
 fn soon_page(app: &App, page: Page) -> Node {
@@ -530,8 +590,8 @@ fn server_screen(app: &App) -> Node {
             .child(label(p.label()).size(t.num("text_md")).color(t.role("text")));
         if p == page {
             n = n.bg(t.role("selection"));
-        } else if hov(app, &id) {
-            n = n.bg(t.role("hover"));
+        } else if hv(app, &id) > 0.01 {
+            n = n.bg(t.role("hover").faded(hv(app, &id)));
         }
         n
     }));
@@ -543,21 +603,25 @@ fn server_screen(app: &App) -> Node {
         Page::Plugins => addons_page(app),
         Page::Notes => notes_page(app),
         Page::Worlds => worlds_page(app),
+        Page::Network => network_page(app),
+        Page::Disk => disk_page(app),
         Page::Settings => settings_page(app),
         other => soon_page(app, *other),
     };
     let running = server.running();
     let buttons = row().gap(8.0)
-        .child(button(t, "back", "Back to servers", ButtonKind::Normal, hov(app, "back"), true))
+        .child(button(t, "back", "Back to servers", ButtonKind::Normal, hv(app, "back"), true))
         .child(spacer())
-        .child(if running { button(t, "stop", "Stop", ButtonKind::Primary, hov(app, "stop"), server.state == "running") } else { button(t, "start", "Start", ButtonKind::Primary, hov(app, "start"), true) })
-        .child(button(t, "kill", "Kill", ButtonKind::Danger, hov(app, "kill"), running));
+        .child(if running { button(t, "stop", "Stop", ButtonKind::Primary, hv(app, "stop"), server.state == "running") } else { button(t, "start", "Start", ButtonKind::Primary, hv(app, "start"), true) })
+        .child(button(t, "kill", "Kill", ButtonKind::Danger, hv(app, "kill"), running));
     let title = row().gap(10.0).align(Align::Center).pad_xy(12.0, 8.0)
         .child(cube(26.0, t.role("accent")))
         .child(label(server.name.clone()).bold().size(t.num("text_lg")).color(t.role("text")))
         .child(label(format!("{} {}", server.software_name, server.version)).size(t.num("text_md")).color(t.role("muted")))
         .child(icon("dot", 9.0, state_color(t, &server.state)))
         .child(label(server.state.clone()).size(t.num("text_sm")).color(t.role("muted")));
+    let pg = app.amount("page", 1.0);
+    let body = col().grow(1.0).opacity(pg).translate(0.0, (1.0 - pg) * 10.0).child(body);
     let content = col().grow(1.0).pad(8.0).gap(8.0).clip().child(body).child(buttons);
     if t.glass().is_some() {
         let f = t.num("float");
@@ -571,39 +635,28 @@ fn server_screen(app: &App) -> Node {
 
 // ---------------------------------------------------------------- dialogs
 
-/// The toolkit's dialog, but fading its scrim in and sliding the card up as it opens.
+/// A dialog that pops open (and fades out when dismissed), driven by the "dlg" animation.
 fn anim_dialog(app: &App, t: &Theme, title: &str, body: Node, buttons: Vec<Node>, width: f32) -> Node {
-    let k = app.anim.dialog_k();
-    let card = surface(
-        t,
-        col().w(width).pad(18.0).gap(14.0)
-            .child(label(title).bold().size(t.num("text_lg")).color(t.role("text")))
-            .child(body)
-            .child(row().gap(8.0).child(spacer()).children(buttons)),
-        t.num("radius_card").min(20.0),
-    );
-    col().overlay().id("scrim").bg(Color::rgba(0, 0, 0, (120.0 * k) as u8)).align(Align::Center).justify(turboui_core::Justify::Center)
-        .child(col().h(36.0 * (1.0 - k)))
-        .child(card)
+    dialog_at(t, title, body, buttons, width, app.amount("dlg", 0.0))
 }
 
 fn dialog_view(app: &App, d: &Dialog) -> Node {
     let t = &app.theme;
     let mono = |s: &str| label(s.to_string()).size(t.num("text_md")).color(t.role("text"));
     match d {
-        Dialog::Message { title, text } => anim_dialog(app, t, title, mono(text), vec![button(t, "dlg:ok", "OK", ButtonKind::Primary, hov(app, "dlg:ok"), true)], 440.0),
+        Dialog::Message { title, text } => anim_dialog(app, t, title, mono(text), vec![button(t, "dlg:ok", "OK", ButtonKind::Primary, hv(app, "dlg:ok"), true)], 440.0),
         Dialog::LiveApply { commands, .. } => {
             let mut body = col().gap(6.0).child(mono("These settings can also be changed on the running server right now with console commands:"));
             for (what, cmd) in commands {
                 body = body.child(label(format!("{what}   (/{cmd})")).size(t.num("text_md")).color(t.role("accent")));
             }
             body = body.child(mono("Run them now? Otherwise they apply at the next restart."));
-            anim_dialog(app, t, "Apply to the running server?", body, vec![button(t, "dlg:no", "Next restart", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Run now", ButtonKind::Primary, hov(app, "dlg:yes"), true)], 480.0)
+            anim_dialog(app, t, "Apply to the running server?", body, vec![button(t, "dlg:no", "Next restart", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", "Run now", ButtonKind::Primary, hv(app, "dlg:yes"), true)], 480.0)
         }
         Dialog::Java { major, text, busy, .. } => {
             let body = if *busy { format!("Downloading Java {major}... this is about 50 MB.") } else { format!("{text}\n\nDownload Java {major} now? It is stored inside TurboMC Server's own folder and does not touch your system.") };
-            let mut buttons = vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), !*busy)];
-            buttons.push(button(t, "dlg:yes", if *busy { "Downloading..." } else { "Download Java" }, ButtonKind::Primary, hov(app, "dlg:yes"), !*busy));
+            let mut buttons = vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hv(app, "dlg:no"), !*busy)];
+            buttons.push(button(t, "dlg:yes", if *busy { "Downloading..." } else { "Download Java" }, ButtonKind::Primary, hv(app, "dlg:yes"), !*busy));
             anim_dialog(app, t, "Java needed", mono(&body), buttons, 480.0)
         }
         Dialog::Eula(_) => anim_dialog(
@@ -613,7 +666,7 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
                 .child(mono("To run a Minecraft server you must accept the Minecraft End User License Agreement:"))
                 .child(label("https://aka.ms/MinecraftEULA").size(t.num("text_md")).color(t.role("accent")))
                 .child(mono("Do you accept it?")),
-            vec![button(t, "dlg:no", "No", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "I accept", ButtonKind::Primary, hov(app, "dlg:yes"), true)],
+            vec![button(t, "dlg:no", "No", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", "I accept", ButtonKind::Primary, hv(app, "dlg:yes"), true)],
             460.0,
         ),
         Dialog::ConfirmDelete(sid) => {
@@ -623,7 +676,7 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
                 t,
                 "Delete server",
                 mono(&format!("Delete \"{name}\" and everything in its folder, including its worlds? This cannot be undone.")),
-                vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hov(app, "dlg:yes"), true)],
+                vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hv(app, "dlg:yes"), true)],
                 460.0,
             )
         }
@@ -650,11 +703,11 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
                 "failed" => body = body.child(text("That did not work.".into())).child(small(u.error.chars().take(120).collect())),
                 _ => body = body.child(text("Nothing is checked or installed unless you ask.".into())).child(small("Checking only looks at GitHub for newer changes.".into())),
             }
-            let mut buttons = vec![button(t, "dlg:ok", "Close", ButtonKind::Normal, hov(app, "dlg:ok"), true)];
+            let mut buttons = vec![button(t, "dlg:ok", "Close", ButtonKind::Normal, hv(app, "dlg:ok"), true)];
             if u.phase == "available" {
-                buttons.push(button(t, "dlg:go", "Update now", ButtonKind::Primary, hov(app, "dlg:go"), true));
+                buttons.push(button(t, "dlg:go", "Update now", ButtonKind::Primary, hv(app, "dlg:go"), true));
             } else if u.phase != "done" {
-                buttons.push(button(t, "dlg:check", "Check for updates", ButtonKind::Primary, hov(app, "dlg:check"), !busy));
+                buttons.push(button(t, "dlg:check", "Check for updates", ButtonKind::Primary, hv(app, "dlg:check"), !busy));
             }
             anim_dialog(app, t, "Updates", body, buttons, 520.0)
         }
@@ -662,14 +715,14 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
             app, t,
             "Delete world",
             mono(&format!("Delete the world \"{name}\" with its Nether and End? This cannot be undone. Make a backup first if you might want it back.")),
-            vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hov(app, "dlg:yes"), true)],
+            vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hv(app, "dlg:yes"), true)],
             460.0,
         ),
         Dialog::ConfirmVersion { software, version, .. } => anim_dialog(
             app, t,
             "Change server version",
             mono(&format!("Install {software} {version} into this server? The world and settings are kept, but a world saved by a newer Minecraft version cannot be opened by an older one. A backup of the world is made first.")),
-            vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Install", ButtonKind::Primary, hov(app, "dlg:yes"), true)],
+            vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", "Install", ButtonKind::Primary, hv(app, "dlg:yes"), true)],
             480.0,
         ),
         Dialog::NewServer => new_server_dialog(app),
@@ -682,7 +735,7 @@ fn new_server_dialog(app: &App) -> Node {
     let busy = app.task.is_some();
     let sw_buttons = row().gap(6.0).children(app.software.iter().enumerate().map(|(i, (_, name))| {
         let kind = if i == f.software { ButtonKind::Primary } else { ButtonKind::Normal };
-        button(t, &format!("sw:{i}"), name, kind, hov(app, &format!("sw:{i}")), !busy)
+        button(t, &format!("sw:{i}"), name, kind, hv(app, &format!("sw:{i}")), !busy)
     }));
     let versions: Node = if f.loading {
         col().pad(12.0).child(label("Loading versions...").size(t.num("text_md")).color(t.role("muted")))
@@ -698,8 +751,8 @@ fn new_server_dialog(app: &App) -> Node {
             }
             if f.version.as_deref() == Some(v.as_str()) {
                 r = r.bg(t.role("selection"));
-            } else if hov(app, &id) {
-                r = r.bg(t.role("hover"));
+            } else if hv(app, &id) > 0.01 {
+                r = r.bg(t.role("hover").faded(hv(app, &id)));
             }
             r
         }))
@@ -714,7 +767,7 @@ fn new_server_dialog(app: &App) -> Node {
         .child(row().align(Align::Center).child(label("Minecraft version").size(t.num("text_sm")).color(t.role("muted"))).child(spacer()).child(checkbox(t, "unstable", f.unstable, "Show snapshots")))
         .child(list)
         .child(match &app.task {
-            Some(task) => col().gap(4.0).child(progress(t, app.anim.shown_progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+            Some(task) => col().gap(4.0).child(progress(t, app.amount("progress", 0.0), 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
             None => col(),
         });
     anim_dialog(
@@ -723,8 +776,8 @@ fn new_server_dialog(app: &App) -> Node {
         "New server",
         body,
         vec![
-            button(t, "dlg:cancel", "Cancel", ButtonKind::Normal, hov(app, "dlg:cancel"), true),
-            button(t, "dlg:create", "Create", ButtonKind::Primary, hov(app, "dlg:create"), !busy && f.version.is_some()),
+            button(t, "dlg:cancel", "Cancel", ButtonKind::Normal, hv(app, "dlg:cancel"), true),
+            button(t, "dlg:create", "Create", ButtonKind::Primary, hv(app, "dlg:create"), !busy && f.version.is_some()),
         ],
         460.0,
     )

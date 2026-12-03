@@ -64,10 +64,12 @@ tested on Vanilla, Paper, Purpur and Fabric), but a lot is still on the way. The
 | Modrinth mods and plugins for the installed software (search, install with dependencies, turn off, remove) | ✅ checked against live Modrinth on Paper |
 | `server.properties` editor | ✅ |
 | World backups (restore, delete), with an automatic one before version changes | ✅ |
-| playit.gg tunnel manager (run only while the server runs) | 📋 |
-| Port-forwarding helpers (UPnP, port-clash check) | 📋 |
-| Automatic Java selection per server | 📋 |
-| World / folder size view | 📋 |
+| playit.gg tunnel manager (run only while the server runs) | ✅ account link and tunnel lookup tested; agent online state needs a real network |
+| Port tools: port-clash check, home-network addresses, UPnP open/close (only when you press the button) | ✅ UPnP tested against a simulated router, not a real one |
+| Java: picks the right installed Java per server; one-click download of a Temurin JRE into the app's own folder | ✅ |
+| Disk space view (what takes the space in a server folder) | ✅ |
+| Animations (dialogs pop, pages fade, hover easing, smooth progress) | ✅ |
+| Property changes offer to run the matching console command on a running server | ✅ whitelist, difficulty, default game mode |
 | Optional, opt-in update checks | 📋 |
 | Quilt, experimental Rust servers | 📋 |
 | Linux `.deb` (Qt bundled), built by CI | 🚧 untested CI |
@@ -87,17 +89,17 @@ Try the new window from source (after building the core as below):
 cd ui && TURBOMC_CORE=../build/turbomc-server cargo run --release
 ```
 
-Working in the new window: server list, create a server (software and version list, progress), start / stop / kill, EULA and Java prompts, live console with a command box, switching a server's software or version (the world is backed up first), `server.properties` editor, backups (create, restore, delete). Placeholders: mods and plugins, worlds, notes, settings, and everything on the roadmap below.
+Working in the new window: server list, create a server (software and version list, progress), start / stop / kill, EULA and Java prompts, live console with a command box, switching a server's software or version (the world is backed up first), `server.properties` editor, backups (create, restore, delete). Also: Modrinth mods and plugins, worlds, notes, per-server settings, playit.gg, network and disk pages. Everything else is on the roadmap below.
 
-## ⚡ Install or update in one paste (builds from source)
+## ⚡ Install or update in one paste
 
-Works on Arch, Debian/Ubuntu and Fedora. It installs what it needs, builds, and puts a `turbomc-server` command in `~/.local/bin`. Run the same line again any time to update. Your servers are never touched.
+Works on x86-64 Linux (Arch, Debian/Ubuntu, Fedora). It downloads the ready-made build from the nightly release (built by GitHub Actions, Qt included), and puts a `turbomc-server` command in `~/.local/bin`. Run the same line again any time to update. Your servers are never touched.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbomc-server/main/scripts/update.sh | bash
 ```
 
-The first run takes a while (it compiles everything); later runs only rebuild what changed.
+If no ready-made build is available it falls back to compiling from source, which takes a while the first time.
 
 ## 📦 Installing (early builds)
 

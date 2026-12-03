@@ -10,6 +10,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
+#include <QNetworkInterface>
+#include <QNetworkProxy>
+#include <QTcpServer>
 #include <QStandardPaths>
 
 #include "Application.h"
@@ -18,6 +21,7 @@
 #include "launch/LogModel.h"
 #include "minecraft/MinecraftInstance.h"
 #include "server/Playit.h"
+#include "server/Upnp.h"
 #include "server/ServerAddons.h"
 #include "server/ServerBackup.h"
 #include "server/ServerCreationTask.h"
@@ -82,6 +86,29 @@ qint64 folderSize(const QString& path)
     return total;
 }
 
+/// What UPnP opened for a server: `{ "port", "externalIp" }`, empty when nothing is open.
+QJsonObject upnpState(const QString& root)
+{
+    QFile file(QDir(root).filePath("upnp.json"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+void setUpnpState(const QString& root, const QJsonObject& state)
+{
+    const QString path = QDir(root).filePath("upnp.json");
+    if (state.isEmpty()) {
+        QFile::remove(path);
+        return;
+    }
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(QJsonDocument(state).toJson());
+    }
+}
+
 QString notesPath(MinecraftInstance* instance)
 {
     return QDir(instance->instanceRoot()).filePath("notes.txt");
@@ -92,6 +119,7 @@ QString notesPath(MinecraftInstance* instance)
 ApiServer::ApiServer(QObject* parent) : QObject(parent)
 {
     connect(&m_server, &QLocalServer::newConnection, this, &ApiServer::onNewConnection);
+    m_upnp = new Upnp(this);
     m_playit = new Playit(this);
     connect(m_playit, &Playit::changed, this, [this] {
         QJsonObject event = m_playit->status();
@@ -598,6 +626,85 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         } else {
             fail("could not save the notes");
         }
+    } else if (method == "servers.network.get") {
+        Properties props;
+        props.load(propertiesPath(instance));
+        int port = props.value("server-port", "25565").trimmed().toInt();
+        if (port <= 0 || port > 65535) {
+            port = 25565;
+        }
+        QJsonArray addresses;
+        for (const auto& iface : QNetworkInterface::allInterfaces()) {
+            if (!(iface.flags() & QNetworkInterface::IsUp) || !(iface.flags() & QNetworkInterface::IsRunning) || (iface.flags() & QNetworkInterface::IsLoopBack)) {
+                continue;
+            }
+            for (const auto& entry : iface.addressEntries()) {
+                if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol) {
+                    addresses.append(QJsonObject{ { "name", iface.humanReadableName() }, { "ip", entry.ip().toString() } });
+                }
+            }
+        }
+        const bool running = process->state() != Process::State::Stopped;
+        bool free = true;
+        if (!running) {
+            QTcpServer probe;
+            probe.setProxy(QNetworkProxy::NoProxy);  // a web proxy cannot listen
+            free = probe.listen(QHostAddress::AnyIPv4, quint16(port));
+        }
+        const QJsonObject upnp = upnpState(instance->instanceRoot());
+        ok(QJsonObject{ { "port", port }, { "addresses", addresses }, { "running", running }, { "portFree", free },
+                        { "upnpOpen", upnp.contains("port") }, { "upnpPort", upnp.value("port").toInt() }, { "externalIp", upnp.value("externalIp").toString() } });
+    } else if (method == "servers.network.open") {
+        Properties props;
+        props.load(propertiesPath(instance));
+        int port = props.value("server-port", "25565").trimmed().toInt();
+        if (port <= 0 || port > 65535) {
+            port = 25565;
+        }
+        const QString root = instance->instanceRoot();
+        m_upnp->open(port, QString("TurboMC Server %1").arg(instance->name()), [root, port, ok, fail](const QString& error, const QString& ip) {
+            if (!error.isEmpty()) {
+                fail(error);
+                return;
+            }
+            setUpnpState(root, QJsonObject{ { "port", port }, { "externalIp", ip } });
+            ok(QJsonObject{ { "port", port }, { "externalIp", ip } });
+        });
+    } else if (method == "servers.network.close") {
+        const QString root = instance->instanceRoot();
+        const int port = upnpState(root).value("port").toInt();
+        if (port <= 0) {
+            ok(QJsonObject{});
+            return;
+        }
+        m_upnp->close(port, [root, ok, fail](const QString& error, const QString&) {
+            if (!error.isEmpty()) {
+                fail(error);
+                return;
+            }
+            setUpnpState(root, QJsonObject{});
+            ok(QJsonObject{});
+        });
+    } else if (method == "servers.disk.get") {
+        QList<QPair<QString, qint64>> rows;
+        qint64 total = 0;
+        const QDir root(instance->gameRoot());
+        for (const auto& entry : root.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
+            const qint64 size = entry.isDir() ? folderSize(entry.absoluteFilePath()) : entry.size();
+            rows.append({ entry.fileName() + (entry.isDir() ? "/" : ""), size });
+            total += size;
+        }
+        const qint64 backups = folderSize(QDir(instance->instanceRoot()).filePath("backups"));
+        if (backups > 0) {
+            rows.append({ QStringLiteral("backups/ (outside the server folder)"), backups });
+            total += backups;
+        }
+        std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        QJsonArray out;
+        for (const auto& row : rows) {
+            out.append(QJsonObject{ { "name", row.first }, { "size", double(row.second) } });
+        }
+        ok(QJsonObject{ { "total", double(total) }, { "entries", out } });
     } else if (method == "servers.worlds.list") {
         Properties props;
         props.load(propertiesPath(instance));

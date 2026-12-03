@@ -34,7 +34,13 @@ Events: `console.line {server, text, level}`, `server.state {server, state}` (st
 
 Java: each server records the Java it needs when it is installed; the core scans the usual places (`/usr/lib/jvm`, `~/.sdkman`, `~/.jdks`, ...) and picks the exact major version or the next newer one. A per-server Java path override wins.
 
-Not in the API yet: Modrinth mods and plugins, worlds, notes, playit.gg, port tools, settings.
+| `java.list` | | installed Java runtimes `[{path,major}]` |
+| `java.install` | major | downloads a Temurin JRE (Adoptium) into `<data>/java/jre-<major>`; only on request |
+| `servers.network.get` | id | `{port, addresses:[{name,ip}], running, portFree, upnpOpen, upnpPort, externalIp}` |
+| `servers.network.open` / `.close` | id | UPnP port mapping (TCP) on the router, only on request; `TURBOMC_UPNP_URL` skips discovery (testing) |
+| `servers.disk.get` | id | `{total, entries:[{name,size}]}` sorted by size, top level of the server folder plus its backups |
+
+Not in the API yet: Quilt and Pumpkin, Windows/macOS specifics.
 
 
 `--serve --exit-when-idle`: the core quits by itself once no UI is connected and no server is running. The new window passes it when it starts the core, so closing the window never leaves a stray process, and never kills a server that is still running.

@@ -31,11 +31,13 @@ pub enum Page {
     Worlds,
     Properties,
     Backups,
+    Network,
+    Disk,
     Settings,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Console, Page::Version, Page::Plugins, Page::Notes, Page::Worlds, Page::Properties, Page::Backups, Page::Settings];
+    pub const ALL: [Page; 10] = [Page::Console, Page::Version, Page::Plugins, Page::Notes, Page::Worlds, Page::Properties, Page::Backups, Page::Network, Page::Disk, Page::Settings];
     pub fn label(self) -> &'static str {
         match self {
             Page::Console => "Console",
@@ -45,6 +47,8 @@ impl Page {
             Page::Worlds => "Worlds",
             Page::Properties => "Properties",
             Page::Backups => "Backups",
+            Page::Network => "Network",
+            Page::Disk => "Disk space",
             Page::Settings => "Settings",
         }
     }
@@ -55,6 +59,8 @@ impl Page {
             Page::Plugins | Page::Worlds => "folder",
             Page::Notes | Page::Properties => "edit",
             Page::Backups => "export",
+            Page::Network => "play",
+            Page::Disk => "folder",
         }
     }
     pub fn key(self) -> &'static str {
@@ -84,6 +90,19 @@ pub enum Dialog {
     ConfirmDelete(String),
     ConfirmWorld { id: String, name: String },
     Updates,
+}
+
+/// A server's network details and what UPnP has opened.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Net {
+    pub port: u32,
+    pub addresses: Vec<(String, String)>,
+    pub running: bool,
+    pub port_free: bool,
+    pub upnp_open: bool,
+    pub external_ip: String,
+    pub busy: bool,
+    pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -177,6 +196,10 @@ enum Tag {
     PlayitLink,
     PlayitInstall,
     JavaInstall(String),
+    Network,
+    NetOpen,
+    NetClose,
+    Disk,
     Refresh(String),
     Quiet,
 }
@@ -208,6 +231,9 @@ pub struct App {
     pub hits_total: u64,
     pub searching: bool,
     pub worlds: Vec<(String, u64, bool)>,
+    pub net: Net,
+    pub disk_total: u64,
+    pub disk: Vec<(String, u64)>,
     pub world_sel: Option<usize>,
     pub notes_dirty: bool,
     pub playit: Playit,
@@ -225,7 +251,9 @@ pub struct App {
     pub backups: Vec<Backup>,
     pub backup_sel: Option<usize>,
     pub toast: Option<(String, Instant)>,
-    pub anim: crate::anim::Anim,
+    pub motion: crate::anim::Motion,
+    /// The dialog that is closing: still drawn while it fades out.
+    pub last_dialog: Option<Dialog>,
     select_after_refresh: Option<String>,
 }
 
@@ -255,6 +283,9 @@ impl App {
             hits_total: 0,
             searching: false,
             worlds: vec![],
+            net: Net::default(),
+            disk_total: 0,
+            disk: vec![],
             world_sel: None,
             notes_dirty: false,
             playit: Playit::default(),
@@ -272,7 +303,8 @@ impl App {
             backups: vec![],
             backup_sel: None,
             toast: None,
-            anim: crate::anim::Anim::new(),
+            motion: crate::anim::Motion::new(),
+            last_dialog: None,
             select_after_refresh: None,
         };
         app.connect();
@@ -397,6 +429,11 @@ impl App {
                 self.call(Tag::PlayitStatus, "playit.status", json!({}));
                 self.call(Tag::PlayitServer, "servers.playit.get", json!({ "id": id }));
             }
+            Page::Network => {
+                self.net.message.clear();
+                self.call(Tag::Network, "servers.network.get", json!({ "id": id }));
+            }
+            Page::Disk => self.call(Tag::Disk, "servers.disk.get", json!({ "id": id })),
             Page::Backups => {
                 self.backup_sel = None;
                 self.call(Tag::Backups, "servers.backups.list", json!({ "id": id }));
@@ -430,9 +467,7 @@ impl App {
     }
 
     fn tick(&mut self) -> bool {
-        let progress = self.task.as_ref().map(|t| t.progress as f32);
-        let toast_age = self.toast.as_ref().map(|(_, since)| since.elapsed());
-        let mut changed = self.anim.step(self.dialog.as_ref(), &self.screen, progress, toast_age);
+        let mut changed = self.step_animations();
         if let Some((_, since)) = &self.toast {
             if since.elapsed() > Duration::from_secs(5) {
                 self.toast = None;
@@ -657,6 +692,34 @@ impl App {
             Tag::PlayitServer if ok => {
                 self.pl_enabled = result["enabled"].as_bool().unwrap_or(false);
                 self.pl_address = result["address"].as_str().unwrap_or("").to_string();
+            }
+            Tag::Network if ok => {
+                let busy = self.net.busy;
+                let message = std::mem::take(&mut self.net.message);
+                self.net = Net {
+                    port: result["port"].as_u64().unwrap_or(25565) as u32,
+                    addresses: result["addresses"].as_array().map(|a| a.iter().map(|x| (x["name"].as_str().unwrap_or("").to_string(), x["ip"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default(),
+                    running: result["running"].as_bool().unwrap_or(false),
+                    port_free: result["portFree"].as_bool().unwrap_or(true),
+                    upnp_open: result["upnpOpen"].as_bool().unwrap_or(false),
+                    external_ip: result["externalIp"].as_str().unwrap_or("").to_string(),
+                    busy,
+                    message,
+                };
+            }
+            Tag::NetOpen | Tag::NetClose => {
+                self.net.busy = false;
+                if ok {
+                    self.net.upnp_open = matches!(tag, Tag::NetOpen);
+                    self.net.external_ip = result["externalIp"].as_str().unwrap_or("").to_string();
+                    self.net.message = if self.net.upnp_open { "Port opened on your router.".into() } else { "Port closed.".into() };
+                } else {
+                    self.net.message = error;
+                }
+            }
+            Tag::Disk if ok => {
+                self.disk_total = result["total"].as_f64().unwrap_or(0.0) as u64;
+                self.disk = result["entries"].as_array().map(|a| a.iter().map(|e| (e["name"].as_str().unwrap_or("").to_string(), e["size"].as_f64().unwrap_or(0.0) as u64)).collect()).unwrap_or_default();
             }
             Tag::JavaInstall(id) => {
                 if ok {
@@ -940,6 +1003,21 @@ impl App {
             "act:delete" => {
                 if let Some(sid) = self.selected_server().map(|s| s.id.clone()) {
                     self.dialog = Some(Dialog::ConfirmDelete(sid));
+                }
+            }
+            "net:open" | "net:close" => {
+                if let Screen::Server(sid, _) = self.screen.clone() {
+                    if !self.net.busy {
+                        self.net.busy = true;
+                        self.net.message = if id == "net:open" { "Asking your router...".into() } else { "Closing...".into() };
+                        let (tag, method) = if id == "net:open" { (Tag::NetOpen, "servers.network.open") } else { (Tag::NetClose, "servers.network.close") };
+                        self.call(tag, method, json!({ "id": sid }));
+                    }
+                }
+            }
+            "net:refresh" => {
+                if let Screen::Server(sid, _) = self.screen.clone() {
+                    self.call(Tag::Network, "servers.network.get", json!({ "id": sid }));
                 }
             }
             "props:save" => {

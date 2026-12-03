@@ -7335,7 +7335,7 @@ dependencies = [
 [[package]]
 name = "turboui-core"
 version = "0.1.0"
-source = "git+https://github.com/TurboNZL/turboui#d95cc421eb86c0a99090d44cdd5ea93c9728a224"
+source = "git+https://github.com/TurboNZL/turboui#4441d6d67bdda9e28083ae0528afa2a505d194e3"
 dependencies = [
  "fontdue",
  "serde",
@@ -7346,7 +7346,7 @@ dependencies = [
 [[package]]
 name = "turboui-gpui"
 version = "0.1.0"
-source = "git+https://github.com/TurboNZL/turboui#d95cc421eb86c0a99090d44cdd5ea93c9728a224"
+source = "git+https://github.com/TurboNZL/turboui#4441d6d67bdda9e28083ae0528afa2a505d194e3"
 dependencies = [
  "gpui-kit",
  "image",
@@ -7358,7 +7358,7 @@ dependencies = [
 [[package]]
 name = "turboui-raster"
 version = "0.1.0"
-source = "git+https://github.com/TurboNZL/turboui#d95cc421eb86c0a99090d44cdd5ea93c9728a224"
+source = "git+https://github.com/TurboNZL/turboui#4441d6d67bdda9e28083ae0528afa2a505d194e3"
 dependencies = [
  "fontdue",
  "png 0.17.16",

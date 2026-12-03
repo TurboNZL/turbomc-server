@@ -209,6 +209,8 @@ set(MINECRAFT_SOURCES
     server/ApiServer.cpp
     server/Playit.cpp
     server/Playit.h
+    server/Upnp.cpp
+    server/Upnp.h
     server/ServerAddons.cpp
     server/ServerAddons.h
     server/ApiServer.h
