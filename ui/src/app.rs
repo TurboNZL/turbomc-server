@@ -88,6 +88,24 @@ pub struct Backup {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Addon {
+    pub file: String,
+    pub title: String,
+    pub version: String,
+    pub size: u64,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub project: String,
+    pub title: String,
+    pub author: String,
+    pub description: String,
+    pub downloads: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub number: i64,
     pub progress: f32,
@@ -114,6 +132,9 @@ enum Tag {
     Console(String),
     Props,
     Backups,
+    Addons,
+    AddonSearch,
+    AddonInstall,
     Refresh(String),
     Quiet,
 }
@@ -134,6 +155,16 @@ pub struct App {
     pub task: Option<TaskInfo>,
     /// True when `task` is a version change (otherwise it is a new server).
     task_is_version: bool,
+    task_is_addon: bool,
+    pub addons: Vec<Addon>,
+    pub addon_folder: String,
+    /// 0 = installed, 1 = find on Modrinth
+    pub addon_tab: usize,
+    pub addon_sel: Option<usize>,
+    pub hits: Vec<Hit>,
+    pub hit_sel: Option<usize>,
+    pub hits_total: u64,
+    pub searching: bool,
     pub console: HashMap<String, Vec<(String, String)>>,
     pub scroll: HashMap<String, f32>,
     pub follow: bool,
@@ -163,6 +194,15 @@ impl App {
             vform: NewServerForm { software: 0, versions: vec![], version: None, unstable: false, loading: false },
             task: None,
             task_is_version: false,
+            task_is_addon: false,
+            addons: vec![],
+            addon_folder: String::new(),
+            addon_tab: 0,
+            addon_sel: None,
+            hits: vec![],
+            hit_sel: None,
+            hits_total: 0,
+            searching: false,
             console: HashMap::new(),
             scroll: HashMap::new(),
             follow: true,
@@ -264,6 +304,14 @@ impl App {
                 self.vform.unstable = false;
                 self.fetch_version_page_versions();
             }
+            Page::Plugins => {
+                self.addon_tab = 0;
+                self.addon_sel = None;
+                self.hits.clear();
+                self.hit_sel = None;
+                self.inputs.remove("addon-search");
+                self.call(Tag::Addons, "servers.addons.list", json!({ "id": id }));
+            }
             Page::Backups => {
                 self.backup_sel = None;
                 self.call(Tag::Backups, "servers.backups.list", json!({ "id": id }));
@@ -327,6 +375,11 @@ impl App {
         let str_of = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         match v.get("event").and_then(Value::as_str).unwrap_or("") {
             "servers.changed" => self.call(Tag::List, "servers.list", json!({})),
+            "addons.changed" => {
+                if let Screen::Server(sid, Page::Plugins) = self.screen.clone() {
+                    self.call(Tag::Addons, "servers.addons.list", json!({ "id": sid }));
+                }
+            }
             "server.state" => {
                 let (id, state) = (str_of("server"), str_of("state"));
                 if let Some(s) = self.servers.iter_mut().find(|s| s.id == id) {
@@ -354,7 +407,13 @@ impl App {
                 match v.get("state").and_then(Value::as_str).unwrap_or("") {
                     "done" => {
                         self.task = None;
-                        if self.task_is_version {
+                        if self.task_is_addon {
+                            self.toast("Installed. Start the server to use it.");
+                            self.addon_tab = 0;
+                            if let Screen::Server(sid, _) = self.screen.clone() {
+                                self.call(Tag::Addons, "servers.addons.list", json!({ "id": sid }));
+                            }
+                        } else if self.task_is_version {
                             self.toast("Installed. Start the server to use it.");
                         } else {
                             self.dialog = None;
@@ -364,7 +423,7 @@ impl App {
                     }
                     "failed" => {
                         self.task = None;
-                        let title = if self.task_is_version { "Could not change the version" } else { "Could not create the server" };
+                        let title = if self.task_is_addon { "Could not install it" } else if self.task_is_version { "Could not change the version" } else { "Could not create the server" };
                         self.dialog = Some(Dialog::Message { title: title.into(), text: str_of("error") });
                     }
                     _ => {
@@ -429,16 +488,26 @@ impl App {
                 if ok {
                     let number = result["task"].as_i64().unwrap_or(0);
                     self.task_is_version = true;
+                    self.task_is_addon = false;
                     self.task = Some(TaskInfo { number, progress: 0.0, status: "Starting...".into() });
                 } else {
                     self.task = None;
                     self.dialog = Some(Dialog::Message { title: "Could not change the version".into(), text: error });
                 }
             }
+            Tag::AddonInstall => {
+                if ok {
+                    self.task = Some(TaskInfo { number: result["task"].as_i64().unwrap_or(0), progress: 0.0, status: "Starting...".into() });
+                } else {
+                    self.task = None;
+                    self.dialog = Some(Dialog::Message { title: "Could not install it".into(), text: error });
+                }
+            }
             Tag::Create => {
                 if ok {
                     let number = result["task"].as_i64().unwrap_or(0);
                     self.task_is_version = false;
+                    self.task_is_addon = false;
                     self.task = Some(TaskInfo { number, progress: 0.0, status: "Starting...".into() });
                 } else {
                     self.task = None;
@@ -463,6 +532,33 @@ impl App {
             }
             Tag::Props if ok => {
                 self.props = result.as_array().map(|a| a.iter().map(|p| (p["key"].as_str().unwrap_or("").to_string(), p["value"].as_str().unwrap_or("").to_string(), p["description"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
+            }
+            Tag::Addons if ok => {
+                self.addon_folder = result["folder"].as_str().unwrap_or("").to_string();
+                self.addons = result["items"].as_array().map(|a| a.iter().map(|x| Addon {
+                    file: x["file"].as_str().unwrap_or("").to_string(),
+                    title: x["title"].as_str().unwrap_or("").to_string(),
+                    version: x["version"].as_str().unwrap_or("").to_string(),
+                    size: x["size"].as_f64().unwrap_or(0.0) as u64,
+                    enabled: x["enabled"].as_bool().unwrap_or(true),
+                }).collect()).unwrap_or_default();
+                self.addon_sel = None;
+            }
+            Tag::AddonSearch => {
+                self.searching = false;
+                if ok {
+                    self.hits_total = result["total"].as_u64().unwrap_or(0);
+                    self.hits = result["items"].as_array().map(|a| a.iter().map(|x| Hit {
+                        project: x["project"].as_str().unwrap_or("").to_string(),
+                        title: x["title"].as_str().unwrap_or("").to_string(),
+                        author: x["author"].as_str().unwrap_or("").to_string(),
+                        description: x["description"].as_str().unwrap_or("").to_string(),
+                        downloads: x["downloads"].as_f64().unwrap_or(0.0) as u64,
+                    }).collect()).unwrap_or_default();
+                    self.hit_sel = None;
+                } else {
+                    self.dialog = Some(Dialog::Message { title: "Could not search Modrinth".into(), text: error });
+                }
             }
             Tag::Backups if ok => {
                 self.backups = result.as_array().map(|a| a.iter().map(|b| Backup { path: b["path"].as_str().unwrap_or("").to_string(), name: b["name"].as_str().unwrap_or("").to_string(), size: b["size"].as_f64().unwrap_or(0.0) as u64 }).collect()).unwrap_or_default();
@@ -544,7 +640,42 @@ impl App {
             self.backup_sel = Some(n);
             return true;
         }
+        if let Some(n) = id.strip_prefix("ad:sel:").and_then(|n| n.parse::<usize>().ok()) {
+            self.addon_sel = Some(n);
+            return true;
+        }
+        if let Some(n) = id.strip_prefix("ad:hit:").and_then(|n| n.parse::<usize>().ok()) {
+            self.hit_sel = Some(n);
+            return true;
+        }
         match id {
+            "ad:tab:0" => self.addon_tab = 0,
+            "ad:tab:1" => {
+                self.addon_tab = 1;
+                if self.hits.is_empty() && !self.searching {
+                    self.search_addons();
+                }
+            }
+            "ad:search" => self.search_addons(),
+            "ad:toggle" | "ad:remove" => {
+                if let (Screen::Server(sid, _), Some(a)) = (self.screen.clone(), self.addon_sel.and_then(|i| self.addons.get(i)).cloned()) {
+                    if id == "ad:remove" {
+                        self.call(Tag::Quiet, "servers.addons.remove", json!({ "id": sid, "file": a.file }));
+                    } else {
+                        self.call(Tag::Quiet, "servers.addons.enable", json!({ "id": sid, "file": a.file, "enabled": !a.enabled }));
+                    }
+                    // the answer to either is just "ok"; ask for the list again once the core has done it
+                    self.call(Tag::Addons, "servers.addons.list", json!({ "id": sid }));
+                }
+            }
+            "ad:install" => {
+                if let (Screen::Server(sid, _), Some(h)) = (self.screen.clone(), self.hit_sel.and_then(|i| self.hits.get(i)).cloned()) {
+                    self.task_is_addon = true;
+                    self.task_is_version = false;
+                    self.task = Some(TaskInfo { number: -1, progress: 0.0, status: "Starting...".into() });
+                    self.call(Tag::AddonInstall, "servers.addons.install", json!({ "id": sid, "project": h.project, "title": h.title }));
+                }
+            }
             "add" => {
                 self.dialog = Some(Dialog::NewServer);
                 self.inputs.insert("new-name".into(), "My server".into());
@@ -664,6 +795,7 @@ impl App {
                 self.dialog = None;
                 self.task = Some(TaskInfo { number: -1, progress: 0.0, status: "Starting...".into() });
                 self.task_is_version = true;
+                self.task_is_addon = false;
                 self.call(Tag::VersionChange, "servers.version.change", json!({ "id": sid, "software": software, "version": version, "backup": true }));
                 true
             }
@@ -684,6 +816,14 @@ impl App {
                 true
             }
             _ => false,
+        }
+    }
+
+    fn search_addons(&mut self) {
+        if let Screen::Server(sid, _) = self.screen.clone() {
+            self.searching = true;
+            let q = self.input("addon-search").trim().to_string();
+            self.call(Tag::AddonSearch, "servers.addons.search", json!({ "id": sid, "query": q }));
         }
     }
 
@@ -744,6 +884,8 @@ impl App {
                         }
                     }
                     self.inputs.insert("cmd".into(), String::new());
+                } else if focus == "addon-search" {
+                    self.search_addons();
                 } else if focus == "new-name" {
                     self.create_server();
                 }

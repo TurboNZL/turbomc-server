@@ -207,6 +207,8 @@ set(MINECRAFT_SOURCES
 
     minecraft/GradleSpecifier.h
     server/ApiServer.cpp
+    server/ServerAddons.cpp
+    server/ServerAddons.h
     server/ApiServer.h
     server/ServerBackup.cpp
     server/ServerJava.cpp

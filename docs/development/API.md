@@ -21,6 +21,10 @@ One JSON object per line. Request `{"id":1,"method":"servers.list","params":{}}`
 | `servers.properties.get` | id | `[{key, value, description}]` |
 | `servers.properties.set` | id, values `{key: value}` | |
 | `servers.backups.list` / `.create` / `.restore` / `.delete` | id, label / path | restore backs up the current world first |
+| `servers.addons.list` | id | `{folder, items:[{file,title,version,project,size,enabled}]}` for `mods/` (Fabric) or `plugins/` (Paper, Purpur) |
+| `servers.addons.search` | id, query, offset | Modrinth search filtered to the server's software and Minecraft version: `{total, items:[{project,title,author,description,downloads}]}` |
+| `servers.addons.install` | id, project, title | returns `{task}`; installs the newest compatible release plus required dependencies, checks the hash, emits `addons.changed` |
+| `servers.addons.remove` / `.enable` | id, file (, enabled) | server must be stopped; turning off renames to `.jar.disabled` |
 
 Events: `console.line {server, text, level}`, `server.state {server, state}` (stopped, starting, running, stopping), `server.exited {server, code, crashed}`, `servers.changed`, `task {task, state: running|done|failed, progress, status, error}`.
 

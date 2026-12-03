@@ -16,6 +16,7 @@
 #include "InstanceList.h"
 #include "launch/LogModel.h"
 #include "minecraft/MinecraftInstance.h"
+#include "server/ServerAddons.h"
 #include "server/ServerBackup.h"
 #include "server/ServerCreationTask.h"
 #include "server/ServerInstallTask.h"
@@ -431,6 +432,54 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         } else {
             fail("could not save server.properties");
         }
+    } else if (method == "servers.addons.list") {
+        const auto software = softwareFromKey(instance->settings()->get("ServerSoftware").toString());
+        QJsonArray out;
+        for (const auto& e : Addons::list(Addons::folderPath(instance, software))) {
+            out.append(QJsonObject{ { "file", e.file }, { "title", e.title }, { "version", e.version }, { "project", e.project },
+                                    { "size", double(e.size) }, { "enabled", e.enabled } });
+        }
+        ok(QJsonObject{ { "folder", Addons::folderName(software) }, { "items", out } });
+    } else if (method == "servers.addons.remove" || method == "servers.addons.enable") {
+        if (process->state() != Process::State::Stopped) {
+            fail("stop the server first");
+            return;
+        }
+        const auto software = softwareFromKey(instance->settings()->get("ServerSoftware").toString());
+        const QString folder = Addons::folderPath(instance, software);
+        const QString file = params.value("file").toString();
+        const bool done = method == "servers.addons.remove" ? Addons::remove(folder, file)
+                                                           : Addons::setEnabled(folder, file, params.value("enabled").toBool());
+        if (done) {
+            ok(QJsonObject{});
+        } else {
+            fail("that didn't work");
+        }
+    } else if (method == "servers.addons.search") {
+        const auto software = softwareFromKey(instance->settings()->get("ServerSoftware").toString());
+        auto* task = new Addons::SearchTask(software, instance->settings()->get("ServerMcVersion").toString(), params.value("query").toString(),
+                                            params.value("offset").toInt());
+        connect(task, &Task::succeeded, this, [task, ok] {
+            ok(QJsonObject{ { "total", task->total() }, { "items", task->results() } });
+            task->deleteLater();
+        });
+        connect(task, &Task::failed, this, [task, fail](const QString& reason) {
+            fail(reason);
+            task->deleteLater();
+        });
+        task->start();
+    } else if (method == "servers.addons.install") {
+        if (process->state() != Process::State::Stopped) {
+            fail("stop the server first");
+            return;
+        }
+        const auto software = softwareFromKey(instance->settings()->get("ServerSoftware").toString());
+        auto* task = new Addons::InstallTask(instance, software, instance->settings()->get("ServerMcVersion").toString(),
+                                             params.value("project").toString(), params.value("title").toString());
+        const int number = m_nextTask++;
+        watchTask(task, number, [this](bool, QString) { broadcast({ { "event", "addons.changed" } }); });
+        ok(QJsonObject{ { "task", number } });
+        task->start();
     } else if (method == "servers.backups.list") {
         QJsonArray out;
         for (const auto& entry : Backups::list(instance)) {

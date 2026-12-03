@@ -289,6 +289,119 @@ fn version_page(app: &App) -> Node {
         .child(row().gap(8.0).child(spacer()).child(button(t, "vinstall", "Install this version", ButtonKind::Primary, hov(app, "vinstall"), !busy && !server.running() && f.version.is_some())))
 }
 
+/// One line of a description: cut at a word and end with an ellipsis. (Text wrapping isn't in TurboUI yet.)
+fn short(text: &str, max: usize) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    if line.chars().count() <= max {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map(|x| x.0).unwrap_or(&cut);
+    format!("{}…", cut.trim_end_matches([',', '.', ' ']))
+}
+
+fn fmt_count(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1e6)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1e3)
+    } else {
+        n.to_string()
+    }
+}
+
+fn addons_page(app: &App) -> Node {
+    let t = &app.theme;
+    let Some(server) = app.open_server() else { return col() };
+    let noun = if server.software == "fabric" { "mods" } else { "plugins" };
+    if server.software == "vanilla" {
+        return col().grow(1.0).align(Align::Center).justify(turboui_core::Justify::Center).gap(8.0)
+            .child(label("Vanilla can't run mods or plugins.").bold().size(t.num("text_lg")).color(t.role("text")))
+            .child(label("Switch to Paper, Purpur or Fabric on the Server version page.").size(t.num("text_md")).color(t.role("muted")));
+    }
+    let busy = app.task.is_some();
+    let tab = |i: usize, text: &str| {
+        let id = format!("ad:tab:{i}");
+        button(t, &id, text, if app.addon_tab == i { ButtonKind::Primary } else { ButtonKind::Normal }, hov(app, &id), true)
+    };
+    let tabs = row().gap(6.0).child(tab(0, "Installed")).child(tab(1, "Find on Modrinth"));
+    let frame = |inner: Node| col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip().child(inner);
+    let status: Node = match &app.task {
+        Some(task) => col().gap(4.0).child(progress(t, task.progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+        None => col(),
+    };
+    let stopped = !server.running();
+    let body = if app.addon_tab == 0 {
+        let list: Node = if app.addons.is_empty() {
+            col().grow(1.0).align(Align::Center).justify(turboui_core::Justify::Center)
+                .child(label(format!("No {noun} yet. Use Find on Modrinth to add some.")).size(t.num("text_md")).color(t.role("muted")))
+        } else {
+            let rows = app.addons.iter().enumerate().map(|(i, a)| {
+                let id = format!("ad:sel:{i}");
+                let fg = if a.enabled { t.role("text") } else { t.role("disabled") };
+                let mut r = row().id(id.clone()).gap(10.0).pad_xy(10.0, 7.0).align(Align::Center).radius(6.0)
+                    .child(icon("folder", 16.0, fg))
+                    .child(label(a.title.clone()).size(t.num("text_md")).color(fg));
+                if !a.version.is_empty() {
+                    r = r.child(label(a.version.clone()).size(t.num("text_sm")).color(t.role("muted")));
+                }
+                if !a.enabled {
+                    r = r.child(label("off").size(t.num("text_sm")).color(t.role("warn")));
+                }
+                r = r.child(spacer()).child(label(fmt_size(a.size)).size(t.num("text_sm")).color(t.role("muted")));
+                if app.addon_sel == Some(i) {
+                    r = r.bg(t.role("selection"));
+                } else if hov(app, &id) {
+                    r = r.bg(t.role("hover"));
+                }
+                r
+            });
+            col().grow(1.0).child(col().gap(1.0).children(rows).scroll_area("addons", app.scroll_of("addons")))
+        };
+        let sel = app.addon_sel.and_then(|i| app.addons.get(i));
+        let toggle_text = if sel.map_or(true, |a| a.enabled) { "Turn off" } else { "Turn on" };
+        col().grow(1.0).gap(8.0)
+            .child(frame(list))
+            .child(row().gap(8.0).child(spacer())
+                .child(button(t, "ad:toggle", toggle_text, ButtonKind::Normal, hov(app, "ad:toggle"), sel.is_some() && stopped))
+                .child(button(t, "ad:remove", "Remove", ButtonKind::Danger, hov(app, "ad:remove"), sel.is_some() && stopped)))
+    } else {
+        let focused = app.focus.as_deref() == Some("addon-search");
+        let list: Node = if app.searching {
+            col().pad(12.0).child(label("Searching...").size(t.num("text_md")).color(t.role("muted")))
+        } else if app.hits.is_empty() {
+            col().pad(12.0).child(label("Nothing found for this version.").size(t.num("text_md")).color(t.role("muted")))
+        } else {
+            col().gap(1.0).children(app.hits.iter().enumerate().map(|(i, h)| {
+                let id = format!("ad:hit:{i}");
+                let mut r = col().id(id.clone()).gap(2.0).pad_xy(10.0, 7.0).radius(6.0)
+                    .child(row().gap(8.0).align(Align::Center)
+                        .child(label(h.title.clone()).bold().size(t.num("text_md")).color(t.role("text")))
+                        .child(label(format!("by {}", h.author)).size(t.num("text_sm")).color(t.role("muted")))
+                        .child(spacer())
+                        .child(label(format!("{} downloads", fmt_count(h.downloads))).size(t.num("text_sm")).color(t.role("muted"))))
+                    .child(label(short(&h.description, 120)).size(t.num("text_sm")).color(t.role("muted")));
+                if app.hit_sel == Some(i) {
+                    r = r.bg(t.role("selection"));
+                } else if hov(app, &id) {
+                    r = r.bg(t.role("hover"));
+                }
+                r
+            }))
+        };
+        let scrolled = col().child(list).scroll_area("hits", app.scroll_of("hits"));
+        col().grow(1.0).gap(8.0)
+            .child(row().gap(8.0).child(text_input(t, "input:addon-search", app.input("addon-search"), &format!("Search {noun} for Minecraft {}", server.version), focused).grow(1.0))
+                .child(button(t, "ad:search", "Search", ButtonKind::Normal, hov(app, "ad:search"), !app.searching)))
+            .child(frame(scrolled))
+            .child(row().gap(8.0).align(Align::Center)
+                .child(label(if stopped { "Dependencies are added for you. From modrinth.com." } else { "Stop the server before adding anything." }).size(t.num("text_sm")).color(t.role("muted")))
+                .child(spacer())
+                .child(button(t, "ad:install", "Install", ButtonKind::Primary, hov(app, "ad:install"), !busy && stopped && app.hit_sel.is_some())))
+    };
+    col().grow(1.0).gap(8.0).child(tabs).child(body).child(status)
+}
+
 fn soon_page(app: &App, page: Page) -> Node {
     let t = &app.theme;
     col().grow(1.0).align(Align::Center).justify(turboui_core::Justify::Center).gap(8.0)
@@ -317,6 +430,7 @@ fn server_screen(app: &App) -> Node {
         Page::Version => version_page(app),
         Page::Properties => properties_page(app),
         Page::Backups => backups_page(app),
+        Page::Plugins => addons_page(app),
         other => soon_page(app, *other),
     };
     let running = server.running();

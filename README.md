@@ -37,7 +37,7 @@ No Docker, no panel, no web server to babysit.
 | 🔁 **Change versions easily** | Switch software or version from the **Server version** page. Nothing updates on its own. |
 | 🖥️ **Live console** | Start, stop (graceful, with a save) or kill. Type commands, search the log, colour-coded warnings and errors. |
 | 📜 **EULA handled** | The Minecraft EULA is shown once, and only you can accept it. |
-| 🧩 **Mods and plugins** | Browse and install from Modrinth, filtered to what your server software can load. *Still being tested.* |
+| 🧩 **Mods and plugins** | Browse and install from Modrinth, filtered to what your server software can load. Installs the newest release for your Minecraft version, adds required dependencies, and lets you turn things off or remove them. |
 | ☕ **Java aware** | The Java version each Minecraft release needs is looked up and recorded. |
 
 ### Supported server software
@@ -61,7 +61,7 @@ tested on Vanilla, Paper, Purpur and Fabric), but a lot is still on the way. The
 | Create / install servers (Vanilla, Paper, Purpur, Fabric) | ✅ |
 | Start, stop, kill, live console with commands | ✅ |
 | Switch software / version | ✅ |
-| Modrinth mods and plugins for the installed software | 🚧 wired up, needs more testing |
+| Modrinth mods and plugins for the installed software (search, install with dependencies, turn off, remove) | ✅ checked against live Modrinth on Paper |
 | `server.properties` editor | ✅ |
 | World backups (restore, delete), with an automatic one before version changes | ✅ |
 | playit.gg tunnel manager (run only while the server runs) | 📋 |
