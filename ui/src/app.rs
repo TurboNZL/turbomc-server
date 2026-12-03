@@ -76,7 +76,11 @@ pub enum Dialog {
     NewServer,
     ConfirmVersion { id: String, software: String, version: String },
     Eula(String),
+    /// no suitable Java: offer to download one (server id, major version, explanation)
+    Java { id: String, major: u32, text: String, busy: bool },
     Message { title: String, text: String },
+    /// property changes that a console command can apply to the running server right now: (server id, [(what, command)])
+    LiveApply { id: String, commands: Vec<(String, String)> },
     ConfirmDelete(String),
     ConfirmWorld { id: String, name: String },
     Updates,
@@ -172,6 +176,7 @@ enum Tag {
     PlayitServer,
     PlayitLink,
     PlayitInstall,
+    JavaInstall(String),
     Refresh(String),
     Quiet,
 }
@@ -630,8 +635,8 @@ impl App {
                     if error == "eula" {
                         self.dialog = Some(Dialog::Eula(id));
                     } else if let Some(rest) = error.strip_prefix("java:") {
-                        let text = rest.split_once(':').map(|x| x.1).unwrap_or(rest).to_string();
-                        self.dialog = Some(Dialog::Message { title: "Java needed".into(), text });
+                        let (major, text) = rest.split_once(':').map(|x| (x.0.parse().unwrap_or(0), x.1)).unwrap_or((0, rest));
+                        self.dialog = Some(Dialog::Java { id, major, text: text.to_string(), busy: false });
                     } else {
                         self.dialog = Some(Dialog::Message { title: "Could not start the server".into(), text: error });
                     }
@@ -648,6 +653,15 @@ impl App {
             Tag::PlayitServer if ok => {
                 self.pl_enabled = result["enabled"].as_bool().unwrap_or(false);
                 self.pl_address = result["address"].as_str().unwrap_or("").to_string();
+            }
+            Tag::JavaInstall(id) => {
+                if ok {
+                    self.dialog = None;
+                    self.toast("Java is installed. Starting the server...");
+                    self.call(Tag::Start(id.clone()), "servers.start", json!({ "id": id }));
+                } else {
+                    self.dialog = Some(Dialog::Message { title: "Could not download Java".into(), text: error });
+                }
             }
             Tag::PlayitInstall => {
                 self.playit.busy = false;
@@ -937,7 +951,16 @@ impl App {
                     if values.is_empty() {
                         self.toast("Nothing changed.");
                     } else {
-                        self.toast("Saved. Changes apply the next time the server starts.");
+                        let live: Vec<(String, String)> = if self.selected_server().map(|s| s.state == "running").unwrap_or(false) {
+                            values.iter().filter_map(|(k, v)| live_command(k, v.as_str().unwrap_or(""))).collect()
+                        } else {
+                            vec![]
+                        };
+                        if live.is_empty() {
+                            self.toast("Saved. Changes apply the next time the server starts.");
+                        } else {
+                            self.dialog = Some(Dialog::LiveApply { id: sid.clone(), commands: live });
+                        }
                         self.call(Tag::Quiet, "servers.properties.set", json!({ "id": sid, "values": values }));
                         self.call(Tag::Props, "servers.properties.get", json!({ "id": sid }));
                     }
@@ -1001,6 +1024,28 @@ impl App {
                 self.task_is_version = true;
                 self.task_is_addon = false;
                 self.call(Tag::VersionChange, "servers.version.change", json!({ "id": sid, "software": software, "version": version, "backup": true }));
+                true
+            }
+            (Some(Dialog::Java { id, major, text, busy }), "dlg:yes") => {
+                if !busy {
+                    let (id, major, text) = (id.clone(), major, text.clone());
+                    self.dialog = Some(Dialog::Java { id: id.clone(), major, text, busy: true });
+                    self.call(Tag::JavaInstall(id), "java.install", json!({ "major": major }));
+                }
+                true
+            }
+            (Some(Dialog::LiveApply { id, commands }), "dlg:yes") => {
+                let (id, commands) = (id.clone(), commands.clone());
+                self.dialog = None;
+                for (_, cmd) in &commands {
+                    self.call(Tag::Quiet, "servers.command", json!({ "id": id, "text": cmd }));
+                }
+                self.toast("Saved and applied to the running server.");
+                true
+            }
+            (Some(Dialog::LiveApply { .. }), "dlg:no") => {
+                self.dialog = None;
+                self.toast("Saved. The changes apply the next time the server starts.");
                 true
             }
             (Some(Dialog::Eula(sid)), "dlg:yes") => {
@@ -1129,5 +1174,24 @@ impl App {
             },
         }
         true
+    }
+}
+
+/// The console command that applies a server.properties change to a running server, if there is one.
+/// Returns (what changed, the command without a leading slash).
+pub fn live_command(key: &str, value: &str) -> Option<(String, String)> {
+    let v = value.trim().to_lowercase();
+    match key {
+        "white-list" if v == "true" || v == "false" => Some((format!("Whitelist {}", if v == "true" { "on" } else { "off" }), format!("whitelist {}", if v == "true" { "on" } else { "off" }))),
+        "enforce-whitelist" if v == "true" => Some(("Enforce the whitelist".into(), "whitelist reload".into())),
+        "difficulty" => {
+            let name = match v.as_str() { "0" => "peaceful", "1" => "easy", "2" => "normal", "3" => "hard", "peaceful" | "easy" | "normal" | "hard" => v.as_str(), _ => return None };
+            Some((format!("Difficulty: {name}"), format!("difficulty {name}")))
+        }
+        "gamemode" => {
+            let name = match v.as_str() { "0" => "survival", "1" => "creative", "2" => "adventure", "3" => "spectator", "survival" | "creative" | "adventure" | "spectator" => v.as_str(), _ => return None };
+            Some((format!("Default game mode: {name}"), format!("defaultgamemode {name}")))
+        }
+        _ => None,
     }
 }

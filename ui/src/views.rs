@@ -569,6 +569,20 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
     let mono = |s: &str| label(s.to_string()).size(t.num("text_md")).color(t.role("text"));
     match d {
         Dialog::Message { title, text } => dialog(t, title, mono(text), vec![button(t, "dlg:ok", "OK", ButtonKind::Primary, hov(app, "dlg:ok"), true)], 440.0),
+        Dialog::LiveApply { commands, .. } => {
+            let mut body = col().gap(6.0).child(mono("These settings can also be changed on the running server right now with console commands:"));
+            for (what, cmd) in commands {
+                body = body.child(label(format!("{what}   (/{cmd})")).size(t.num("text_md")).color(t.role("accent")));
+            }
+            body = body.child(mono("Run them now? Otherwise they apply at the next restart."));
+            dialog(t, "Apply to the running server?", body, vec![button(t, "dlg:no", "Next restart", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Run now", ButtonKind::Primary, hov(app, "dlg:yes"), true)], 480.0)
+        }
+        Dialog::Java { major, text, busy, .. } => {
+            let body = if *busy { format!("Downloading Java {major}... this is about 50 MB.") } else { format!("{text}\n\nDownload Java {major} now? It is stored inside TurboMC Server's own folder and does not touch your system.") };
+            let mut buttons = vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), !*busy)];
+            buttons.push(button(t, "dlg:yes", if *busy { "Downloading..." } else { "Download Java" }, ButtonKind::Primary, hov(app, "dlg:yes"), !*busy));
+            dialog(t, "Java needed", mono(&body), buttons, 480.0)
+        }
         Dialog::Eula(_) => dialog(
             t,
             "Minecraft EULA",

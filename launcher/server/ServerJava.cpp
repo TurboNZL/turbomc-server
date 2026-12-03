@@ -4,7 +4,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
+#include <QSysInfo>
+#include <memory>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <algorithm>
@@ -137,6 +141,80 @@ QString choose(int required, int* chosenMajor)
         }
     }
     return QString();
+}
+
+void download(int major, std::function<void(const QString&)> done)
+{
+#ifndef Q_OS_LINUX
+    Q_UNUSED(major);
+    done(QObject::tr("Automatic Java download is only available on Linux so far. Install a Java runtime yourself."));
+    return;
+#else
+    const QString arch = QSysInfo::currentCpuArchitecture() == "arm64" ? "aarch64" : "x64";
+    const QString javaRoot = APPLICATION->dataRoot() + "/java";
+    if (major < 8 || !QDir().mkpath(javaRoot)) {
+        done(QObject::tr("Could not prepare the Java folder."));
+        return;
+    }
+    QUrl url(QString("https://api.adoptium.net/v3/binary/latest/%1/ga/linux/%2/jre/hotspot/normal/eclipse").arg(major).arg(arch));
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    auto* reply = APPLICATION->network()->get(request);
+    auto finish = std::make_shared<std::function<void(const QString&)>>(std::move(done));
+    QObject::connect(reply, &QNetworkReply::finished, reply, [reply, major, javaRoot, finish] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            (*finish)(QObject::tr("Could not download Java %1: %2").arg(major).arg(reply->errorString()));
+            return;
+        }
+        const QByteArray data = reply->readAll();
+        const QString work = javaRoot + QString("/.download-%1").arg(major);
+        QDir(work).removeRecursively();
+        QDir().mkpath(work);
+        QFile archive(work + "/jre.tar.gz");
+        if (data.size() < 10 * 1000 * 1000 || !archive.open(QIODevice::WriteOnly)) {
+            QDir(work).removeRecursively();
+            (*finish)(QObject::tr("The Java download looked wrong."));
+            return;
+        }
+        archive.write(data);
+        archive.close();
+        auto* tar = new QProcess();
+        tar->setWorkingDirectory(work);
+        QObject::connect(tar, &QProcess::finished, tar, [tar, work, javaRoot, major, finish](int code, QProcess::ExitStatus) {
+            tar->deleteLater();
+            QString error;
+            if (code != 0) {
+                error = QObject::tr("Could not unpack Java: %1").arg(QString::fromLocal8Bit(tar->readAllStandardError()).trimmed());
+            } else {
+                QString inner;
+                for (const auto& entry : QDir(work).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                    if (QFileInfo(work + "/" + entry + "/bin/java").exists()) {
+                        inner = entry;
+                    }
+                }
+                const QString target = javaRoot + QString("/jre-%1").arg(major);
+                QDir(target).removeRecursively();
+                if (inner.isEmpty() || !QDir().rename(work + "/" + inner, target)) {
+                    error = QObject::tr("The Java download did not contain a runtime.");
+                }
+            }
+            QDir(work).removeRecursively();
+            if (error.isEmpty()) {
+                forget();
+            }
+            (*finish)(error);
+        });
+        QObject::connect(tar, &QProcess::errorOccurred, tar, [tar, work, finish](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart) {
+                tar->deleteLater();
+                QDir(work).removeRecursively();
+                (*finish)(QObject::tr("Could not run tar to unpack Java."));
+            }
+        });
+        tar->start("tar", { "-xzf", "jre.tar.gz" });
+    });
+#endif
 }
 
 }  // namespace Server::Java

@@ -22,6 +22,7 @@
 #include "server/ServerBackup.h"
 #include "server/ServerCreationTask.h"
 #include "server/ServerInstallTask.h"
+#include "server/ServerJava.h"
 #include "server/ServerLookup.h"
 #include "server/ServerProcess.h"
 #include "server/ServerProperties.h"
@@ -385,6 +386,19 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
 
     if (method == "playit.status") {
         ok(m_playit->status());
+        return;
+    }
+    if (method == "java.list") {
+        QJsonArray list;
+        for (const auto& j : Java::installed()) {
+            list.append(QJsonObject{ { "path", j.path }, { "major", j.major } });
+        }
+        ok(list);
+        return;
+    }
+    if (method == "java.install") {
+        const int major = params.value("major").toInt();
+        Java::download(major, [ok, fail](const QString& err) { err.isEmpty() ? ok(QJsonObject{}) : fail(err); });
         return;
     }
     if (method == "playit.install") {
