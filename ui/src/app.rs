@@ -225,6 +225,7 @@ pub struct App {
     pub backups: Vec<Backup>,
     pub backup_sel: Option<usize>,
     pub toast: Option<(String, Instant)>,
+    pub anim: crate::anim::Anim,
     select_after_refresh: Option<String>,
 }
 
@@ -271,6 +272,7 @@ impl App {
             backups: vec![],
             backup_sel: None,
             toast: None,
+            anim: crate::anim::Anim::new(),
             select_after_refresh: None,
         };
         app.connect();
@@ -428,7 +430,9 @@ impl App {
     }
 
     fn tick(&mut self) -> bool {
-        let mut changed = false;
+        let progress = self.task.as_ref().map(|t| t.progress as f32);
+        let toast_age = self.toast.as_ref().map(|(_, since)| since.elapsed());
+        let mut changed = self.anim.step(self.dialog.as_ref(), &self.screen, progress, toast_age);
         if let Some((_, since)) = &self.toast {
             if since.elapsed() > Duration::from_secs(5) {
                 self.toast = None;

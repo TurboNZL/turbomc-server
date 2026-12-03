@@ -1,6 +1,7 @@
 //! TurboMC Server: the window. It talks to the core program (`turbomc-server --serve`) over a local socket.
 mod app;
 mod client;
+mod anim;
 mod updates;
 mod views;
 
@@ -40,7 +41,7 @@ fn main() {
     eprintln!("Connecting to the core at {} ...", client::socket_path().display());
     let app = App::new(theme);
     turboui_gpui::run_with(
-        Options { title: "TurboMC Server".into(), size: (1000.0, 640.0), tick_ms: 60 },
+        Options { title: "TurboMC Server".into(), size: (1000.0, 640.0), tick_ms: 16 },
         app,
         |app| views::root(app),
         |app, event| app.event(event),

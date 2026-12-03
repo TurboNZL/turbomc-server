@@ -1,6 +1,6 @@
 //! Turns the app state into screens. Everything here is built from TurboUI blocks and theme tokens.
 use crate::app::{App, Dialog, Page, Screen};
-use turboui_core::{button, checkbox, col, cube, dialog, icon, label, progress, row, spacer, surface, text_input, Align, ButtonKind, Color, Node, Theme};
+use turboui_core::{button, checkbox, col, cube, icon, label, progress, row, spacer, surface, text_input, Align, ButtonKind, Color, Node, Theme};
 
 fn hov(app: &App, id: &str) -> bool {
     app.hovered.as_deref() == Some(id)
@@ -66,9 +66,16 @@ pub fn root(app: &App) -> Node {
         }
     };
     let mut page = col().bg(t.role("view")).child(content.grow(1.0));
-    if let Some((text, _)) = &app.toast {
+    let fade = 1.0 - app.anim.screen_k();
+    if fade > 0.01 {
+        // new screen or page: fade in from the background colour
+        let v = t.role("view");
+        page = page.child(col().overlay().bg(Color::rgba(v.r, v.g, v.b, (255.0 * fade) as u8)));
+    }
+    if let Some((text, since)) = &app.toast {
+        let k = crate::anim::toast_k(since.elapsed());
         page = page.child(
-            col().overlay().align(Align::Center).justify(turboui_core::Justify::End).pad(40.0)
+            col().overlay().align(Align::Center).justify(turboui_core::Justify::End).pad(40.0 - 22.0 * (1.0 - k))
                 .child(surface(t, row().pad_xy(18.0, 10.0).child(label(text.clone()).size(t.num("text_md")).color(t.role("text"))), 18.0)),
         );
     }
@@ -279,7 +286,7 @@ fn version_page(app: &App) -> Node {
     let list = col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip()
         .child(col().child(list_body).scroll_area("vversions", app.scroll.get("vversions").copied().unwrap_or(0.0)));
     let status: Node = match &app.task {
-        Some(task) => col().gap(4.0).child(progress(t, task.progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+        Some(task) => col().gap(4.0).child(progress(t, app.anim.shown_progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
         None => col().child(label(if server.running() { "Stop the server before changing its version." } else { "Your world and settings are kept; the world is backed up first." }).size(t.num("text_sm")).color(t.role("muted"))),
     };
     col().grow(1.0).gap(8.0)
@@ -329,7 +336,7 @@ fn addons_page(app: &App) -> Node {
     let tabs = row().gap(6.0).child(tab(0, "Installed")).child(tab(1, "Find on Modrinth"));
     let frame = |inner: Node| col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip().child(inner);
     let status: Node = match &app.task {
-        Some(task) => col().gap(4.0).child(progress(t, task.progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+        Some(task) => col().gap(4.0).child(progress(t, app.anim.shown_progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
         None => col(),
     };
     let stopped = !server.running();
@@ -564,27 +571,43 @@ fn server_screen(app: &App) -> Node {
 
 // ---------------------------------------------------------------- dialogs
 
+/// The toolkit's dialog, but fading its scrim in and sliding the card up as it opens.
+fn anim_dialog(app: &App, t: &Theme, title: &str, body: Node, buttons: Vec<Node>, width: f32) -> Node {
+    let k = app.anim.dialog_k();
+    let card = surface(
+        t,
+        col().w(width).pad(18.0).gap(14.0)
+            .child(label(title).bold().size(t.num("text_lg")).color(t.role("text")))
+            .child(body)
+            .child(row().gap(8.0).child(spacer()).children(buttons)),
+        t.num("radius_card").min(20.0),
+    );
+    col().overlay().id("scrim").bg(Color::rgba(0, 0, 0, (120.0 * k) as u8)).align(Align::Center).justify(turboui_core::Justify::Center)
+        .child(col().h(36.0 * (1.0 - k)))
+        .child(card)
+}
+
 fn dialog_view(app: &App, d: &Dialog) -> Node {
     let t = &app.theme;
     let mono = |s: &str| label(s.to_string()).size(t.num("text_md")).color(t.role("text"));
     match d {
-        Dialog::Message { title, text } => dialog(t, title, mono(text), vec![button(t, "dlg:ok", "OK", ButtonKind::Primary, hov(app, "dlg:ok"), true)], 440.0),
+        Dialog::Message { title, text } => anim_dialog(app, t, title, mono(text), vec![button(t, "dlg:ok", "OK", ButtonKind::Primary, hov(app, "dlg:ok"), true)], 440.0),
         Dialog::LiveApply { commands, .. } => {
             let mut body = col().gap(6.0).child(mono("These settings can also be changed on the running server right now with console commands:"));
             for (what, cmd) in commands {
                 body = body.child(label(format!("{what}   (/{cmd})")).size(t.num("text_md")).color(t.role("accent")));
             }
             body = body.child(mono("Run them now? Otherwise they apply at the next restart."));
-            dialog(t, "Apply to the running server?", body, vec![button(t, "dlg:no", "Next restart", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Run now", ButtonKind::Primary, hov(app, "dlg:yes"), true)], 480.0)
+            anim_dialog(app, t, "Apply to the running server?", body, vec![button(t, "dlg:no", "Next restart", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Run now", ButtonKind::Primary, hov(app, "dlg:yes"), true)], 480.0)
         }
         Dialog::Java { major, text, busy, .. } => {
             let body = if *busy { format!("Downloading Java {major}... this is about 50 MB.") } else { format!("{text}\n\nDownload Java {major} now? It is stored inside TurboMC Server's own folder and does not touch your system.") };
             let mut buttons = vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), !*busy)];
             buttons.push(button(t, "dlg:yes", if *busy { "Downloading..." } else { "Download Java" }, ButtonKind::Primary, hov(app, "dlg:yes"), !*busy));
-            dialog(t, "Java needed", mono(&body), buttons, 480.0)
+            anim_dialog(app, t, "Java needed", mono(&body), buttons, 480.0)
         }
-        Dialog::Eula(_) => dialog(
-            t,
+        Dialog::Eula(_) => anim_dialog(
+            app, t,
             "Minecraft EULA",
             col().gap(6.0)
                 .child(mono("To run a Minecraft server you must accept the Minecraft End User License Agreement:"))
@@ -595,7 +618,8 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
         ),
         Dialog::ConfirmDelete(sid) => {
             let name = app.servers.iter().find(|s| &s.id == sid).map(|s| s.name.clone()).unwrap_or_default();
-            dialog(
+            anim_dialog(
+            app,
                 t,
                 "Delete server",
                 mono(&format!("Delete \"{name}\" and everything in its folder, including its worlds? This cannot be undone.")),
@@ -632,17 +656,17 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
             } else if u.phase != "done" {
                 buttons.push(button(t, "dlg:check", "Check for updates", ButtonKind::Primary, hov(app, "dlg:check"), !busy));
             }
-            dialog(t, "Updates", body, buttons, 520.0)
+            anim_dialog(app, t, "Updates", body, buttons, 520.0)
         }
-        Dialog::ConfirmWorld { name, .. } => dialog(
-            t,
+        Dialog::ConfirmWorld { name, .. } => anim_dialog(
+            app, t,
             "Delete world",
             mono(&format!("Delete the world \"{name}\" with its Nether and End? This cannot be undone. Make a backup first if you might want it back.")),
             vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hov(app, "dlg:yes"), true)],
             460.0,
         ),
-        Dialog::ConfirmVersion { software, version, .. } => dialog(
-            t,
+        Dialog::ConfirmVersion { software, version, .. } => anim_dialog(
+            app, t,
             "Change server version",
             mono(&format!("Install {software} {version} into this server? The world and settings are kept, but a world saved by a newer Minecraft version cannot be opened by an older one. A backup of the world is made first.")),
             vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Install", ButtonKind::Primary, hov(app, "dlg:yes"), true)],
@@ -690,10 +714,11 @@ fn new_server_dialog(app: &App) -> Node {
         .child(row().align(Align::Center).child(label("Minecraft version").size(t.num("text_sm")).color(t.role("muted"))).child(spacer()).child(checkbox(t, "unstable", f.unstable, "Show snapshots")))
         .child(list)
         .child(match &app.task {
-            Some(task) => col().gap(4.0).child(progress(t, task.progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
+            Some(task) => col().gap(4.0).child(progress(t, app.anim.shown_progress, 420.0)).child(label(if task.status.is_empty() { "Working...".to_string() } else { task.status.clone() }).size(t.num("text_sm")).color(t.role("muted"))),
             None => col(),
         });
-    dialog(
+    anim_dialog(
+        app,
         t,
         "New server",
         body,
