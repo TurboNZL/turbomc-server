@@ -25,6 +25,7 @@
 #include "server/ServerAddons.h"
 #include "server/ServerBackup.h"
 #include "server/ServerCreationTask.h"
+#include "server/ServerImport.h"
 #include "server/ServerInstallTask.h"
 #include "server/ServerJava.h"
 #include "server/ServerLookup.h"
@@ -252,6 +253,7 @@ QJsonObject ApiServer::describe(MinecraftInstance* instance) const
         { "path", instance->gameRoot() },
         { "eula", Process::eulaAccepted(instance->gameRoot()) },
         { "addons", supportsAddons(software) },
+        { "imported", !instance->settings()->get("ImportedFolder").toString().isEmpty() },
     };
 }
 
@@ -393,6 +395,37 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         return;
     }
 
+    if (method == "servers.import.inspect" || method == "servers.import") {
+        FolderInfo info = inspectFolder(params.value("path").toString());
+        if (info.error.isEmpty()) {
+            auto list = APPLICATION->instances();
+            for (int i = 0; i < list->count(); ++i) {
+                auto* other = list->at(i);
+                if (other && QFileInfo(other->settings()->get("ImportedFolder").toString()).canonicalFilePath() == info.path) {
+                    info.error = tr("That folder is already in the list (as %1).").arg(other->name());
+                }
+            }
+        }
+        if (method == "servers.import.inspect") {
+            ok(info.toJson());
+            return;
+        }
+        if (!info.error.isEmpty()) {
+            fail(info.error);
+            return;
+        }
+        const QString name = params.value("name").toString().trimmed();
+        auto* task = new ImportTask(info);
+        task->setName(name.isEmpty() ? info.name : name);
+        task->setIcon("default");
+        Task* wrapped = APPLICATION->instances()->wrapInstanceTask(task);
+        const int number = m_nextTask++;
+        watchTask(wrapped, number, nullptr);
+        ok(QJsonObject{ { "task", number } });
+        wrapped->start();
+        return;
+    }
+
     if (method == "servers.create") {
         const QString name = params.value("name").toString().trimmed();
         const QString version = params.value("version").toString();
@@ -496,12 +529,21 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         if (process->state() != Process::State::Stopped) {
             fail("stop the server first");
         } else {
+            // An imported server's files are the user's own folder: take only the link away, never what it points to.
+            const QString link = QDir(instance->instanceRoot()).filePath("minecraft");
+            if (!instance->settings()->get("ImportedFolder").toString().isEmpty() && QFileInfo(link).isSymLink()) {
+                QFile::remove(link);
+            }
             APPLICATION->instances()->deleteInstance(instance->id());
             ok(QJsonObject{});
         }
     } else if (method == "servers.version.change") {
         if (process->state() != Process::State::Stopped) {
             fail("stop the server first");
+            return;
+        }
+        if (!instance->settings()->get("ImportedFolder").toString().isEmpty()) {
+            fail("this server was imported from your own folder, so its software is managed by you, not by TurboMC Server");
             return;
         }
         const auto software = softwareFromKey(params.value("software").toString());

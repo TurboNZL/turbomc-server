@@ -14,6 +14,7 @@ pub struct Server {
     pub version: String,
     pub state: String,
     pub eula: bool,
+    pub imported: bool,
 }
 
 impl Server {
@@ -90,6 +91,24 @@ pub enum Dialog {
     ConfirmDelete(String),
     ConfirmWorld { id: String, name: String },
     Updates,
+    /// add a server folder you already have: what was found in it (None until checked)
+    Import(Option<Found>),
+}
+
+/// What looking inside a server folder turned up.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Found {
+    pub error: String,
+    pub path: String,
+    pub name: String,
+    pub jar: String,
+    pub software: String,
+    pub version: String,
+    pub java: u32,
+    pub min_mem: u32,
+    pub max_mem: u32,
+    pub script: String,
+    pub eula: bool,
 }
 
 /// A server's network details and what UPnP has opened.
@@ -175,6 +194,8 @@ pub struct NewServerForm {
 }
 
 enum Tag {
+    ImportInspect,
+    ImportRun,
     VersionList,
     VersionChange,
     List,
@@ -607,7 +628,7 @@ impl App {
                         a.iter()
                             .map(|s| {
                                 let g = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                                Server { id: g("id"), name: g("name"), software: g("software"), software_name: g("softwareName"), version: g("version"), state: g("state"), eula: s.get("eula").and_then(Value::as_bool).unwrap_or(false) }
+                                Server { id: g("id"), name: g("name"), software: g("software"), software_name: g("softwareName"), version: g("version"), state: g("state"), eula: s.get("eula").and_then(Value::as_bool).unwrap_or(false), imported: s.get("imported").and_then(Value::as_bool).unwrap_or(false) }
                             })
                             .collect()
                     })
@@ -656,6 +677,19 @@ impl App {
                 } else {
                     self.task = None;
                     self.dialog = Some(Dialog::Message { title: "Could not install it".into(), text: error });
+                }
+            }
+            Tag::ImportInspect if ok => {
+                let g = |k: &str| result[k].as_str().unwrap_or("").to_string();
+                let n = |k: &str| result[k].as_u64().unwrap_or(0) as u32;
+                self.dialog = Some(Dialog::Import(Some(Found {
+                    error: g("error"), path: g("path"), name: g("name"), jar: g("jar"), software: g("softwareName"), version: g("version"),
+                    java: n("javaMajor"), min_mem: n("minMem"), max_mem: n("maxMem"), script: g("script"), eula: result["eula"].as_bool().unwrap_or(false),
+                })));
+            }
+            Tag::ImportRun => {
+                if !ok {
+                    self.dialog = Some(Dialog::Message { title: "Could not import it".into(), text: error });
                 }
             }
             Tag::Create => {
@@ -954,6 +988,11 @@ impl App {
                     self.call(Tag::AddonInstall, "servers.addons.install", json!({ "id": sid, "project": h.project, "title": h.title }));
                 }
             }
+            "import" => {
+                self.dialog = Some(Dialog::Import(None));
+                self.inputs.insert("import-path".into(), String::new());
+                self.focus = Some("import-path".into());
+            }
             "add" => {
                 self.dialog = Some(Dialog::NewServer);
                 self.inputs.insert("new-name".into(), "My server".into());
@@ -1079,6 +1118,25 @@ impl App {
 
     fn click_dialog(&mut self, id: &str) -> bool {
         match (self.dialog.clone(), id) {
+            (Some(Dialog::Import(found)), _) => {
+                if id == "input:import-path" {
+                    self.focus = Some("import-path".into());
+                } else if id == "dlg:check" {
+                    self.inspect_folder();
+                } else if id == "dlg:import" {
+                    if let Some(f) = found.filter(|f| f.error.is_empty()) {
+                        self.task_is_version = false;
+                        self.task_is_addon = false;
+                        self.inputs.insert("new-name".into(), f.name.clone());
+                        self.call(Tag::ImportRun, "servers.import", json!({ "path": f.path, "name": f.name }));
+                    }
+                } else if id == "dlg:cancel" {
+                    self.dialog = None;
+                } else {
+                    return false;
+                }
+                true
+            }
             (Some(Dialog::NewServer), _) => {
                 if let Some(i) = id.strip_prefix("sw:").and_then(|n| n.parse::<usize>().ok()) {
                     self.form.software = i;
@@ -1179,6 +1237,13 @@ impl App {
         }
     }
 
+    fn inspect_folder(&mut self) {
+        let path = self.input("import-path").trim().to_string();
+        if !path.is_empty() {
+            self.call(Tag::ImportInspect, "servers.import.inspect", json!({ "path": path }));
+        }
+    }
+
     fn create_server(&mut self) {
         if self.task.is_some() {
             return;
@@ -1244,6 +1309,8 @@ impl App {
                     self.search_addons();
                 } else if focus == "new-name" {
                     self.create_server();
+                } else if focus == "import-path" {
+                    self.inspect_folder();
                 }
             }
             "v" if ctrl => {}

@@ -81,6 +81,12 @@ QString Process::javaPath() const
     return configured.isEmpty() ? QStringLiteral("java") : configured;
 }
 
+QString Process::jarName() const
+{
+    const QString name = m_instance->settings()->get("ServerJar").toString();
+    return name.isEmpty() ? QStringLiteral("server.jar") : name;
+}
+
 QStringList Process::javaArguments() const
 {
     QStringList args;
@@ -93,7 +99,7 @@ QStringList Process::javaArguments() const
         args << QString("-Xmx%1M").arg(maxMem);
     }
     args << Commandline::splitArgs(m_instance->settings()->get("JvmArgs").toString());
-    args << "-jar" << "server.jar" << "nogui";
+    args << "-jar" << jarName() << "nogui";
     return args;
 }
 
@@ -109,8 +115,10 @@ bool Process::start(QString* error)
         return fail(tr("The server is already running."));
     }
     const QString root = m_instance->gameRoot();
-    if (!QFileInfo::exists(QDir(root).absoluteFilePath("server.jar"))) {
-        return fail(tr("There is no server.jar yet. Install a server version first."));
+    if (!QFileInfo::exists(QDir(root).absoluteFilePath(jarName()))) {
+        return fail(m_instance->settings()->get("ImportedFolder").toString().isEmpty()
+                        ? tr("There is no server.jar yet. Install a server version first.")
+                        : tr("The server jar %1 is missing from the imported folder.").arg(jarName()));
     }
     if (!eulaAccepted(root)) {
         return fail("eula");

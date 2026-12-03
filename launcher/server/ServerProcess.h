@@ -42,6 +42,7 @@ class Process : public QObject {
     /// Appends a line to the log and notifies listeners.
     void log(const QString& text, MessageLevel level);
 
+    QString jarName() const;
     QStringList javaArguments() const;
     QString javaPath() const;
 

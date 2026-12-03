@@ -103,6 +103,7 @@ fn list_screen(app: &App) -> Node {
     let running = sel.map_or(false, |s| s.running());
     let toolbar = row().pad(4.0).gap(2.0).align(Align::Center)
         .child(tool(app, "add", "plus", "Add Server", true))
+        .child(tool(app, "import", "folder", "Import", true))
         .child(col().w(1.0).h(22.0).bg(t.role("border")))
         .child(tool(app, "refresh", "folder", "Refresh", true))
         .child(col().w(1.0).h(22.0).bg(t.role("border")))
@@ -671,12 +672,13 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
         ),
         Dialog::ConfirmDelete(sid) => {
             let name = app.servers.iter().find(|s| &s.id == sid).map(|s| s.name.clone()).unwrap_or_default();
+            let imported = app.servers.iter().find(|s| &s.id == sid).map_or(false, |s| s.imported);
             anim_dialog(
             app,
                 t,
-                "Delete server",
-                mono(&format!("Delete \"{name}\" and everything in its folder, including its worlds? This cannot be undone.")),
-                vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hv(app, "dlg:yes"), true)],
+                if imported { "Remove server" } else { "Delete server" },
+                mono(&if imported { format!("Remove \"{name}\" from the list? Your server folder and its worlds are not touched.") } else { format!("Delete \"{name}\" and everything in its folder, including its worlds? This cannot be undone.") }),
+                vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hv(app, "dlg:no"), true), button(t, "dlg:yes", if imported { "Remove" } else { "Delete" }, ButtonKind::Danger, hv(app, "dlg:yes"), true)],
                 460.0,
             )
         }
@@ -726,6 +728,39 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
             480.0,
         ),
         Dialog::NewServer => new_server_dialog(app),
+        Dialog::Import(found) => {
+            let small = |s: String| label(s).size(t.num("text_sm")).color(t.role("muted"));
+            let mut body = col().gap(8.0)
+                .child(mono("Add a server folder you already have. Nothing is copied or changed."))
+                .child(small("It runs from where it is, and removing it from the list leaves your files alone.".into()))
+                .child(small("Folder".into()))
+                .child(text_input(t, "input:import-path", app.input("import-path"), "/path/to/your/server (paste with Ctrl+V)", app.focus.as_deref() == Some("import-path")));
+            let mut can = false;
+            if let Some(f) = found {
+                if !f.error.is_empty() {
+                    body = body.child(label(f.error.clone()).size(t.num("text_md")).color(t.role("err")));
+                } else {
+                    can = true;
+                    let row_ = |k: &str, v: String| row().gap(8.0).child(label(k.to_string()).size(t.num("text_sm")).color(t.role("muted")).w(90.0)).child(label(v).size(t.num("text_md")).color(t.role("text")));
+                    let mem = match (f.min_mem, f.max_mem) { (0, 0) => "default".to_string(), (0, m) => format!("up to {m} MB"), (a, m) => format!("{a} to {m} MB") };
+                    body = body
+                        .child(row_("Name", f.name.clone()))
+                        .child(row_("Software", if f.version.is_empty() { f.software.clone() } else { format!("{} {}", f.software, f.version) }))
+                        .child(row_("Jar", f.jar.clone()))
+                        .child(row_("Memory", mem))
+                        .child(row_("Java", if f.java > 0 { format!("{} or newer", f.java) } else { "any installed".into() }))
+                        .child(row_("EULA", if f.eula { "already accepted in that folder".into() } else { "not accepted yet (you will be asked when you start it)".into() }));
+                    if !f.script.is_empty() {
+                        body = body.child(small(format!("Settings were read from {}.", f.script)));
+                    }
+                }
+            }
+            anim_dialog(app, t, "Import a server", body, vec![
+                button(t, "dlg:cancel", "Cancel", ButtonKind::Normal, hv(app, "dlg:cancel"), true),
+                button(t, "dlg:check", "Look inside", ButtonKind::Normal, hv(app, "dlg:check"), true),
+                button(t, "dlg:import", "Import", ButtonKind::Primary, hv(app, "dlg:import"), can),
+            ], 520.0)
+        }
     }
 }
 

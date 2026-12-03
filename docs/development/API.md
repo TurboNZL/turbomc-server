@@ -11,6 +11,8 @@ One JSON object per line. Request `{"id":1,"method":"servers.list","params":{}}`
 | `software.list` | | `[{key, name}]` |
 | `software.versions` | software, unstable | `[{id, stable, time}]` (answers when the lookup finishes) |
 | `servers.list` / `servers.get` | id | server(s): id, name, software, softwareName, version, state, group, path, eula, addons |
+| `servers.import.inspect` | path | what is in a server folder you already have: `{error, name, jar, software, version, javaMajor, minMem, maxMem, jvmArgs, script, eula}` (read from the jar name and `start.sh`; changes nothing) |
+| `servers.import` | path, name? | `{task}`; links to the folder (nothing is copied), so deleting the server only removes the link |
 | `servers.create` | name, software, version, group | `{task}`; progress arrives as `task` events |
 | `servers.start` | id | error `eula` (ask the user, then `servers.acceptEula`), `java:<n>:<text>` (no suitable Java), or text |
 | `servers.acceptEula` / `servers.stop` / `servers.kill` | id | |

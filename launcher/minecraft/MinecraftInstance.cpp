@@ -209,6 +209,8 @@ void MinecraftInstance::loadSpecificSettings()
         m_settings->registerSetting("ServerMcVersion", "");
         m_settings->registerSetting("ServerBuild", "");
         m_settings->registerSetting("ServerJavaMajor", 0);
+        m_settings->registerSetting("ServerJar", "server.jar");  // imported servers may use another file name
+        m_settings->registerSetting("ImportedFolder", "");       // set when the files live in a folder the user already had
 
         // Native library workarounds
         auto nativeLibraryWorkaroundsOverride = m_settings->registerSetting("OverrideNativeWorkarounds", false);

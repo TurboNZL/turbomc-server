@@ -67,6 +67,7 @@ tested on Vanilla, Paper, Purpur and Fabric), but a lot is still on the way. The
 | playit.gg tunnel manager (run only while the server runs) | ✅ account link and tunnel lookup tested; agent online state needs a real network |
 | Port tools: port-clash check, home-network addresses, UPnP open/close (only when you press the button) | ✅ UPnP tested against a simulated router, not a real one |
 | Java: picks the right installed Java per server; one-click download of a Temurin JRE into the app's own folder | ✅ |
+| Import a server folder you already have (jar, memory and Java read from its `start.sh`; files stay where they are) | ✅ Fabric tested with a folder shaped like a real one; Forge/NeoForge not supported |
 | Disk space view (what takes the space in a server folder) | ✅ |
 | Animations (dialogs pop, pages fade, hover easing, smooth progress) | ✅ |
 | Property changes offer to run the matching console command on a running server | ✅ whitelist, difficulty, default game mode |
