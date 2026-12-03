@@ -402,6 +402,82 @@ fn addons_page(app: &App) -> Node {
     col().grow(1.0).gap(8.0).child(tabs).child(body).child(status)
 }
 
+fn notes_page(app: &App) -> Node {
+    let t = &app.theme;
+    let focused = app.focus.as_deref() == Some("notes");
+    let text = app.input("notes");
+    let mut lines: Vec<String> = text.split('\n').map(|l| if l.is_empty() { " ".to_string() } else { l.to_string() }).collect();
+    if focused {
+        if let Some(last) = lines.last_mut() {
+            last.push('|');
+        }
+    }
+    let body = if text.is_empty() && !focused {
+        col().child(label("Click here to write notes about this server: ports, plugins, who has OP...").size(t.num("text_md")).color(t.role("muted")))
+    } else {
+        col().gap(2.0).children(lines.into_iter().map(|l| label(l).size(t.num("text_md")).color(t.role("text"))))
+    };
+    col().grow(1.0).gap(8.0)
+        .child(col().id("input:notes").grow(1.0).pad(10.0).bg(t.role("input_bg")).border(1.0, if focused { t.role("accent") } else { t.role("border") }).radius(t.num("radius_card").min(12.0)).clip()
+            .child(col().grow(1.0).child(body).scroll_area("notes", app.scroll_of("notes"))))
+        .child(row().gap(8.0).align(Align::Center).child(label("Saved as notes.txt next to the server. Enter starts a new line.").size(t.num("text_sm")).color(t.role("muted"))).child(spacer())
+            .child(button(t, "notes:save", "Save", ButtonKind::Primary, hov(app, "notes:save"), app.notes_dirty)))
+}
+
+fn worlds_page(app: &App) -> Node {
+    let t = &app.theme;
+    let stopped = app.open_server().map_or(true, |s| !s.running());
+    let list: Node = if app.worlds.is_empty() {
+        col().grow(1.0).align(Align::Center).justify(turboui_core::Justify::Center)
+            .child(label("No worlds yet. Start the server once to make one.").size(t.num("text_md")).color(t.role("muted")))
+    } else {
+        col().grow(1.0).child(col().gap(1.0).children(app.worlds.iter().enumerate().map(|(i, (name, size, active))| {
+            let id = format!("wd:sel:{i}");
+            let mut r = row().id(id.clone()).gap(10.0).pad_xy(10.0, 8.0).align(Align::Center).radius(6.0)
+                .child(icon("folder", 16.0, t.role("text")))
+                .child(label(name.clone()).size(t.num("text_md")).color(t.role("text")));
+            if *active {
+                r = r.child(label("in use").size(t.num("text_sm")).color(t.role("ok")));
+            }
+            r = r.child(spacer()).child(label(fmt_size(*size)).size(t.num("text_sm")).color(t.role("muted")));
+            if app.world_sel == Some(i) {
+                r = r.bg(t.role("selection"));
+            } else if hov(app, &id) {
+                r = r.bg(t.role("hover"));
+            }
+            r
+        })).scroll_area("worlds", app.scroll_of("worlds")))
+    };
+    let sel = app.world_sel.and_then(|i| app.worlds.get(i));
+    col().grow(1.0).gap(8.0)
+        .child(col().grow(1.0).pad(4.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip().child(list))
+        .child(row().gap(8.0).align(Align::Center)
+            .child(label(if stopped { "Nether and End folders are counted with their world." } else { "Stop the server to change worlds." }).size(t.num("text_sm")).color(t.role("muted")))
+            .child(spacer())
+            .child(button(t, "wd:active", "Use this world", ButtonKind::Normal, hov(app, "wd:active"), stopped && sel.map_or(false, |s| !s.2)))
+            .child(button(t, "wd:delete", "Delete", ButtonKind::Danger, hov(app, "wd:delete"), stopped && sel.is_some())))
+}
+
+fn settings_page(app: &App) -> Node {
+    let t = &app.theme;
+    let field = |key: &str, title: &str, hint: &str, placeholder: &str, w: f32| {
+        let id = format!("set:{key}");
+        let focused = app.focus.as_deref() == Some(id.as_str());
+        col().gap(3.0).pad_xy(6.0, 6.0)
+            .child(label(title).size(t.num("text_md")).color(t.role("text")))
+            .child(text_input(t, &format!("input:{id}"), app.input(&id), placeholder, focused).w(w))
+            .child(label(hint).size(11.0).color(t.role("muted")))
+    };
+    col().grow(1.0).gap(8.0)
+        .child(col().grow(1.0).pad(6.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip()
+            .child(col().gap(4.0)
+                .child(field("max", "Maximum memory (MB)", "Leave empty for Java's default. 2048 is 2 GB.", "e.g. 4096", 220.0))
+                .child(field("min", "Starting memory (MB)", "Usually the same as the maximum, or empty.", "e.g. 1024", 220.0))
+                .child(field("args", "Extra Java arguments", "Added before -jar. Most servers don't need any.", "", 560.0))
+                .child(field("java", "Java program", "Empty picks the right Java for this Minecraft version automatically.", "automatic", 560.0))))
+        .child(row().gap(8.0).child(spacer()).child(button(t, "set:save", "Save changes", ButtonKind::Primary, hov(app, "set:save"), true)))
+}
+
 fn soon_page(app: &App, page: Page) -> Node {
     let t = &app.theme;
     col().grow(1.0).align(Align::Center).justify(turboui_core::Justify::Center).gap(8.0)
@@ -431,6 +507,9 @@ fn server_screen(app: &App) -> Node {
         Page::Properties => properties_page(app),
         Page::Backups => backups_page(app),
         Page::Plugins => addons_page(app),
+        Page::Notes => notes_page(app),
+        Page::Worlds => worlds_page(app),
+        Page::Settings => settings_page(app),
         other => soon_page(app, *other),
     };
     let running = server.running();
@@ -483,6 +562,13 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
                 460.0,
             )
         }
+        Dialog::ConfirmWorld { name, .. } => dialog(
+            t,
+            "Delete world",
+            mono(&format!("Delete the world \"{name}\" with its Nether and End? This cannot be undone. Make a backup first if you might want it back.")),
+            vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hov(app, "dlg:yes"), true)],
+            460.0,
+        ),
         Dialog::ConfirmVersion { software, version, .. } => dialog(
             t,
             "Change server version",

@@ -25,6 +25,10 @@ One JSON object per line. Request `{"id":1,"method":"servers.list","params":{}}`
 | `servers.addons.search` | id, query, offset | Modrinth search filtered to the server's software and Minecraft version: `{total, items:[{project,title,author,description,downloads}]}` |
 | `servers.addons.install` | id, project, title | returns `{task}`; installs the newest compatible release plus required dependencies, checks the hash, emits `addons.changed` |
 | `servers.addons.remove` / `.enable` | id, file (, enabled) | server must be stopped; turning off renames to `.jar.disabled` |
+| `servers.notes.get` / `.set` | id (, text) | stored as `notes.txt` beside the server folder |
+| `servers.worlds.list` | id | folders with a `level.dat`: `[{name,size,active}]`; size includes `_nether` and `_the_end` |
+| `servers.worlds.delete` / `.setActive` | id, name | stopped servers only; setActive writes `level-name` |
+| `servers.settings.get` / `.set` | id (, minMemory, maxMemory, jvmArgs, javaPath) | memory in MB; empty `javaPath` means automatic |
 
 Events: `console.line {server, text, level}`, `server.state {server, state}` (stopped, starting, running, stopping), `server.exited {server, code, crashed}`, `servers.changed`, `task {task, state: running|done|failed, progress, status, error}`.
 

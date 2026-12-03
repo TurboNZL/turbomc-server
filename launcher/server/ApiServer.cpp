@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -66,6 +67,22 @@ QString levelName(MessageLevel level)
 QString propertiesPath(MinecraftInstance* instance)
 {
     return QDir(instance->gameRoot()).filePath("server.properties");
+}
+
+qint64 folderSize(const QString& path)
+{
+    qint64 total = 0;
+    QDirIterator it(path, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        total += it.fileInfo().size();
+    }
+    return total;
+}
+
+QString notesPath(MinecraftInstance* instance)
+{
+    return QDir(instance->instanceRoot()).filePath("notes.txt");
 }
 
 }  // namespace
@@ -499,6 +516,79 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         watchTask(task, number, [this](bool, QString) { broadcast({ { "event", "addons.changed" } }); });
         ok(QJsonObject{ { "task", number } });
         task->start();
+    } else if (method == "servers.notes.get") {
+        QFile file(notesPath(instance));
+        ok(QJsonObject{ { "text", file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString() } });
+    } else if (method == "servers.notes.set") {
+        QFile file(notesPath(instance));
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            file.write(params.value("text").toString().toUtf8());
+            ok(QJsonObject{});
+        } else {
+            fail("could not save the notes");
+        }
+    } else if (method == "servers.worlds.list") {
+        Properties props;
+        props.load(propertiesPath(instance));
+        const QString active = props.value("level-name").trimmed().isEmpty() ? QStringLiteral("world") : props.value("level-name").trimmed();
+        QJsonArray out;
+        const QDir root(instance->gameRoot());
+        for (const auto& name : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)) {
+            if (QFileInfo::exists(root.filePath(name + "/level.dat"))) {
+                // a world's nether and end folders count towards its size
+                qint64 size = folderSize(root.filePath(name));
+                for (const auto& extra : { name + "_nether", name + "_the_end" }) {
+                    size += folderSize(root.filePath(extra));
+                }
+                out.append(QJsonObject{ { "name", name }, { "size", double(size) }, { "active", name == active } });
+            }
+        }
+        ok(out);
+    } else if (method == "servers.worlds.delete" || method == "servers.worlds.setActive") {
+        if (process->state() != Process::State::Stopped) {
+            fail("stop the server first");
+            return;
+        }
+        const QString name = params.value("name").toString();
+        const QDir root(instance->gameRoot());
+        if (name.isEmpty() || name.contains('/') || name.contains('\\') || name.startsWith('.') || !QFileInfo::exists(root.filePath(name + "/level.dat"))) {
+            fail("that isn't a world folder");
+            return;
+        }
+        if (method == "servers.worlds.setActive") {
+            Properties props;
+            props.load(propertiesPath(instance));
+            props.set("level-name", name);
+            props.save(propertiesPath(instance)) ? ok(QJsonObject{}) : fail("could not save server.properties");
+        } else {
+            bool done = QDir(root.filePath(name)).removeRecursively();
+            QDir(root.filePath(name + "_nether")).removeRecursively();
+            QDir(root.filePath(name + "_the_end")).removeRecursively();
+            done ? ok(QJsonObject{}) : fail("could not delete the world");
+        }
+    } else if (method == "servers.settings.get") {
+        auto* st = instance->settings();
+        ok(QJsonObject{ { "minMemory", st->get("MinMemAlloc").toInt() },
+                        { "maxMemory", st->get("MaxMemAlloc").toInt() },
+                        { "jvmArgs", st->get("JvmArgs").toString() },
+                        { "javaPath", st->get("OverrideJavaLocation").toBool() ? st->get("JavaPath").toString() : QString() } });
+    } else if (method == "servers.settings.set") {
+        auto* st = instance->settings();
+        const int minMem = params.value("minMemory").toInt();
+        const int maxMem = params.value("maxMemory").toInt();
+        if (maxMem > 0 && minMem > maxMem) {
+            fail("the starting memory can't be more than the maximum");
+            return;
+        }
+        st->set("OverrideMemory", true);
+        st->set("MinMemAlloc", minMem);
+        st->set("MaxMemAlloc", maxMem);
+        st->set("OverrideJavaArgs", true);
+        st->set("JvmArgs", params.value("jvmArgs").toString());
+        const QString java = params.value("javaPath").toString().trimmed();
+        st->set("OverrideJavaLocation", !java.isEmpty());
+        st->set("JavaPath", java);
+        ok(QJsonObject{});
     } else if (method == "servers.backups.list") {
         QJsonArray out;
         for (const auto& entry : Backups::list(instance)) {

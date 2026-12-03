@@ -78,6 +78,7 @@ pub enum Dialog {
     Eula(String),
     Message { title: String, text: String },
     ConfirmDelete(String),
+    ConfirmWorld { id: String, name: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -135,6 +136,9 @@ enum Tag {
     Addons,
     AddonSearch,
     AddonInstall,
+    Notes,
+    Worlds,
+    Settings,
     Refresh(String),
     Quiet,
 }
@@ -165,6 +169,9 @@ pub struct App {
     pub hit_sel: Option<usize>,
     pub hits_total: u64,
     pub searching: bool,
+    pub worlds: Vec<(String, u64, bool)>,
+    pub world_sel: Option<usize>,
+    pub notes_dirty: bool,
     pub console: HashMap<String, Vec<(String, String)>>,
     pub scroll: HashMap<String, f32>,
     pub follow: bool,
@@ -203,6 +210,9 @@ impl App {
             hit_sel: None,
             hits_total: 0,
             searching: false,
+            worlds: vec![],
+            world_sel: None,
+            notes_dirty: false,
             console: HashMap::new(),
             scroll: HashMap::new(),
             follow: true,
@@ -284,7 +294,19 @@ impl App {
         self.call(Tag::VersionList, "software.versions", json!({ "software": key, "unstable": unstable }));
     }
 
+    /// Saves the notes if they were edited (called before leaving a page).
+    fn flush_notes(&mut self) {
+        if self.notes_dirty {
+            if let Screen::Server(sid, _) = self.screen.clone() {
+                let text = self.input("notes").to_string();
+                self.call(Tag::Quiet, "servers.notes.set", json!({ "id": sid, "text": text }));
+            }
+            self.notes_dirty = false;
+        }
+    }
+
     fn open_page(&mut self, id: &str, page: Page) {
+        self.flush_notes();
         self.screen = Screen::Server(id.to_string(), page);
         self.focus = None;
         match page {
@@ -311,6 +333,17 @@ impl App {
                 self.hit_sel = None;
                 self.inputs.remove("addon-search");
                 self.call(Tag::Addons, "servers.addons.list", json!({ "id": id }));
+            }
+            Page::Notes => {
+                self.inputs.remove("notes");
+                self.call(Tag::Notes, "servers.notes.get", json!({ "id": id }));
+            }
+            Page::Worlds => {
+                self.world_sel = None;
+                self.call(Tag::Worlds, "servers.worlds.list", json!({ "id": id }));
+            }
+            Page::Settings => {
+                self.call(Tag::Settings, "servers.settings.get", json!({ "id": id }));
             }
             Page::Backups => {
                 self.backup_sel = None;
@@ -533,6 +566,21 @@ impl App {
             Tag::Props if ok => {
                 self.props = result.as_array().map(|a| a.iter().map(|p| (p["key"].as_str().unwrap_or("").to_string(), p["value"].as_str().unwrap_or("").to_string(), p["description"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
             }
+            Tag::Notes if ok => {
+                self.inputs.insert("notes".into(), result["text"].as_str().unwrap_or("").to_string());
+                self.notes_dirty = false;
+            }
+            Tag::Worlds if ok => {
+                self.worlds = result.as_array().map(|a| a.iter().map(|w| (w["name"].as_str().unwrap_or("").to_string(), w["size"].as_f64().unwrap_or(0.0) as u64, w["active"].as_bool().unwrap_or(false))).collect()).unwrap_or_default();
+                self.world_sel = None;
+            }
+            Tag::Settings if ok => {
+                let num = |k: &str| match result[k].as_i64().unwrap_or(0) { 0 => String::new(), n => n.to_string() };
+                self.inputs.insert("set:min".into(), num("minMemory"));
+                self.inputs.insert("set:max".into(), num("maxMemory"));
+                self.inputs.insert("set:args".into(), result["jvmArgs"].as_str().unwrap_or("").to_string());
+                self.inputs.insert("set:java".into(), result["javaPath"].as_str().unwrap_or("").to_string());
+            }
             Tag::Addons if ok => {
                 self.addon_folder = result["folder"].as_str().unwrap_or("").to_string();
                 self.addons = result["items"].as_array().map(|a| a.iter().map(|x| Addon {
@@ -648,7 +696,34 @@ impl App {
             self.hit_sel = Some(n);
             return true;
         }
+        if let Some(n) = id.strip_prefix("wd:sel:").and_then(|n| n.parse::<usize>().ok()) {
+            self.world_sel = Some(n);
+            return true;
+        }
         match id {
+            "wd:active" | "wd:delete" => {
+                if let (Screen::Server(sid, _), Some((name, _, _))) = (self.screen.clone(), self.world_sel.and_then(|i| self.worlds.get(i)).cloned()) {
+                    if id == "wd:delete" {
+                        self.dialog = Some(Dialog::ConfirmWorld { id: sid, name });
+                    } else {
+                        self.call(Tag::Quiet, "servers.worlds.setActive", json!({ "id": sid, "name": name }));
+                        self.call(Tag::Worlds, "servers.worlds.list", json!({ "id": sid }));
+                        self.toast("That world will load next time the server starts.");
+                    }
+                }
+            }
+            "notes:save" => {
+                self.flush_notes();
+                self.toast("Notes saved.");
+            }
+            "set:save" => {
+                if let Screen::Server(sid, _) = self.screen.clone() {
+                    let n = |k: &str| self.input(k).trim().parse::<i64>().unwrap_or(0);
+                    let params = json!({ "id": sid, "minMemory": n("set:min"), "maxMemory": n("set:max"), "jvmArgs": self.input("set:args"), "javaPath": self.input("set:java") });
+                    self.toast("Saved. Applies the next time the server starts.");
+                    self.call(Tag::Quiet, "servers.settings.set", params);
+                }
+            }
             "ad:tab:0" => self.addon_tab = 0,
             "ad:tab:1" => {
                 self.addon_tab = 1;
@@ -691,6 +766,7 @@ impl App {
             }
             "retry" => self.connect(),
             "back" => {
+                self.flush_notes();
                 self.screen = Screen::List;
                 self.focus = None;
             }
@@ -805,6 +881,12 @@ impl App {
                 self.call(Tag::Start(sid.clone()), "servers.start", json!({ "id": sid }));
                 true
             }
+            (Some(Dialog::ConfirmWorld { id: sid, name }), "dlg:yes") => {
+                self.dialog = None;
+                self.call(Tag::Quiet, "servers.worlds.delete", json!({ "id": sid, "name": name }));
+                self.call(Tag::Worlds, "servers.worlds.list", json!({ "id": sid }));
+                true
+            }
             (Some(Dialog::ConfirmDelete(sid)), "dlg:yes") => {
                 self.dialog = None;
                 self.screen = Screen::List;
@@ -873,6 +955,7 @@ impl App {
         }
         match key {
             "backspace" => {
+                self.notes_dirty |= focus == "notes";
                 self.inputs.entry(focus).or_default().pop();
             }
             "enter" => {
@@ -884,6 +967,9 @@ impl App {
                         }
                     }
                     self.inputs.insert("cmd".into(), String::new());
+                } else if focus == "notes" {
+                    self.inputs.entry(focus).or_default().push('\n');
+                    self.notes_dirty = true;
                 } else if focus == "addon-search" {
                     self.search_addons();
                 } else if focus == "new-name" {
@@ -892,7 +978,10 @@ impl App {
             }
             "v" if ctrl => {}
             _ => match text {
-                Some(t) if !ctrl => self.inputs.entry(focus).or_default().push_str(t),
+                Some(t) if !ctrl => {
+                    self.notes_dirty |= focus == "notes";
+                    self.inputs.entry(focus).or_default().push_str(t)
+                }
                 _ => return false,
             },
         }
