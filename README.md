@@ -75,7 +75,7 @@ tested on Vanilla, Paper, Purpur and Fabric), but a lot is still on the way. The
 
 ✅ done · 🚧 in progress · 📋 planned
 
-**Nothing updates automatically.** Version changes, mod updates and tunnels only happen when you ask for them.
+**Nothing updates automatically.** Version changes, mod updates and tunnels only happen when you ask for them. The **Updates** button on the server list checks GitHub only when you click it, and **Update now** runs the same script as the one-paste install.
 
 ## 🪟 How it is built now
 

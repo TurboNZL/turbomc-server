@@ -97,7 +97,9 @@ fn list_screen(app: &App) -> Node {
     let toolbar = row().pad(4.0).gap(2.0).align(Align::Center)
         .child(tool(app, "add", "plus", "Add Server", true))
         .child(col().w(1.0).h(22.0).bg(t.role("border")))
-        .child(tool(app, "refresh", "folder", "Refresh", true));
+        .child(tool(app, "refresh", "folder", "Refresh", true))
+        .child(col().w(1.0).h(22.0).bg(t.role("border")))
+        .child(tool(app, "upd:open", "settings", "Updates", true));
     let actions = col().w(176.0).pad(6.0).gap(1.0)
         .child(tool(app, "act:start", "play", "Start", on && !running))
         .child(tool(app, "act:stop", "stop", "Stop", on && running))
@@ -586,6 +588,37 @@ fn dialog_view(app: &App, d: &Dialog) -> Node {
                 vec![button(t, "dlg:no", "Cancel", ButtonKind::Normal, hov(app, "dlg:no"), true), button(t, "dlg:yes", "Delete", ButtonKind::Danger, hov(app, "dlg:yes"), true)],
                 460.0,
             )
+        }
+        Dialog::Updates => {
+            let u = &app.upd;
+            let busy = u.phase == "checking" || u.phase == "updating";
+            let mut body = col().gap(6.0);
+            let text = |s: String| label(s).size(t.num("text_md")).color(t.role("text"));
+            let small = |s: String| label(s).size(t.num("text_sm")).color(t.role("muted"));
+            match u.phase.as_str() {
+                "checking" => body = body.child(text("Checking...".into())),
+                "current" => body = body.child(text(format!("You are up to date (version {}).", u.version))),
+                "available" => {
+                    body = body.child(text(format!("{} new change{} since your version ({}):", u.behind.len(), if u.behind.len() == 1 { "" } else { "s" }, u.version)));
+                    for line in u.behind.iter().take(8) {
+                        body = body.child(small(if line.chars().count() > 62 { format!("- {}...", line.chars().take(62).collect::<String>()) } else { format!("- {line}") }));
+                    }
+                    if u.behind.len() > 8 {
+                        body = body.child(small(format!("...and {} more", u.behind.len() - 8)));
+                    }
+                }
+                "updating" => body = body.child(text("Updating. Your servers keep running; this takes a few minutes.".into())).child(small(u.line.chars().take(80).collect())),
+                "done" => body = body.child(text("Updated. Close and reopen TurboMC Server to use it.".into())),
+                "failed" => body = body.child(text("That did not work.".into())).child(small(u.error.chars().take(120).collect())),
+                _ => body = body.child(text("Nothing is checked or installed unless you ask.".into())).child(small("Checking only looks at GitHub for newer changes.".into())),
+            }
+            let mut buttons = vec![button(t, "dlg:ok", "Close", ButtonKind::Normal, hov(app, "dlg:ok"), true)];
+            if u.phase == "available" {
+                buttons.push(button(t, "dlg:go", "Update now", ButtonKind::Primary, hov(app, "dlg:go"), true));
+            } else if u.phase != "done" {
+                buttons.push(button(t, "dlg:check", "Check for updates", ButtonKind::Primary, hov(app, "dlg:check"), !busy));
+            }
+            dialog(t, "Updates", body, buttons, 520.0)
         }
         Dialog::ConfirmWorld { name, .. } => dialog(
             t,

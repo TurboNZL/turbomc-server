@@ -79,6 +79,17 @@ pub enum Dialog {
     Message { title: String, text: String },
     ConfirmDelete(String),
     ConfirmWorld { id: String, name: String },
+    Updates,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct UpdateInfo {
+    /// idle, checking, current, available, updating, done, failed
+    pub phase: String,
+    pub version: String,
+    pub behind: Vec<String>,
+    pub line: String,
+    pub error: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -195,6 +206,8 @@ pub struct App {
     pub world_sel: Option<usize>,
     pub notes_dirty: bool,
     pub playit: Playit,
+    pub upd: UpdateInfo,
+    upd_rx: Option<std::sync::mpsc::Receiver<crate::updates::Msg>>,
     pub pl_enabled: bool,
     pub pl_address: String,
     pub console: HashMap<String, Vec<(String, String)>>,
@@ -239,6 +252,8 @@ impl App {
             world_sel: None,
             notes_dirty: false,
             playit: Playit::default(),
+            upd: UpdateInfo { phase: "idle".into(), ..Default::default() },
+            upd_rx: None,
             pl_enabled: false,
             pl_address: String::new(),
             console: HashMap::new(),
@@ -413,6 +428,32 @@ impl App {
             if since.elapsed() > Duration::from_secs(5) {
                 self.toast = None;
                 changed = true;
+            }
+        }
+        if let Some(rx) = &self.upd_rx {
+            let msgs: Vec<_> = rx.try_iter().collect();
+            for msg in msgs {
+                changed = true;
+                match msg {
+                    crate::updates::Msg::Checked { current, behind } => {
+                        self.upd.version = current;
+                        self.upd.phase = if behind.is_empty() { "current".into() } else { "available".into() };
+                        self.upd.behind = behind;
+                    }
+                    crate::updates::Msg::Progress(line) => self.upd.line = line,
+                    crate::updates::Msg::Done => {
+                        self.upd.phase = "done".into();
+                        self.upd_rx = None;
+                    }
+                    crate::updates::Msg::Failed(e) => {
+                        self.upd.phase = "failed".into();
+                        self.upd.error = e;
+                        self.upd_rx = None;
+                    }
+                }
+                if self.upd_rx.is_none() {
+                    break;
+                }
             }
         }
         let incoming = self.client.as_mut().map(|c| c.poll()).unwrap_or_default();
@@ -842,6 +883,12 @@ impl App {
                 }
                 self.fetch_versions();
             }
+            "upd:open" => {
+                self.dialog = Some(Dialog::Updates);
+                if self.upd.phase == "done" || self.upd.phase == "failed" {
+                    self.upd.phase = "idle".into();
+                }
+            }
             "refresh" => {
                 self.call(Tag::List, "servers.list", json!({}));
             }
@@ -960,6 +1007,21 @@ impl App {
                 self.dialog = None;
                 self.call(Tag::Quiet, "servers.acceptEula", json!({ "id": sid }));
                 self.call(Tag::Start(sid.clone()), "servers.start", json!({ "id": sid }));
+                true
+            }
+            (Some(Dialog::Updates), "dlg:check") => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.upd_rx = Some(rx);
+                self.upd.phase = "checking".into();
+                crate::updates::check(tx);
+                true
+            }
+            (Some(Dialog::Updates), "dlg:go") => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.upd_rx = Some(rx);
+                self.upd.phase = "updating".into();
+                self.upd.line = "Starting...".into();
+                crate::updates::update(tx);
                 true
             }
             (Some(Dialog::ConfirmWorld { id: sid, name }), "dlg:yes") => {

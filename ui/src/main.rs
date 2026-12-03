@@ -1,6 +1,7 @@
 //! TurboMC Server: the window. It talks to the core program (`turbomc-server --serve`) over a local socket.
 mod app;
 mod client;
+mod updates;
 mod views;
 
 use app::App;
