@@ -79,17 +79,26 @@ QT="${TURBOMC_QT:-}"
 if [ -z "$QT" ]; then
   for d in "$HOME"/Qt/6.*/gcc_64 "$HOME"/qt/6.*/gcc_64; do [ -d "$d/lib/cmake/Qt6" ] && QT="$d"; done
 fi
+# the system Qt is only usable if it is 6.8+ and has every module we link
+system_qt_ok() {
+  pkg-config --exists Qt6Core Qt6Widgets Qt6Network Qt6NetworkAuth Qt6Xml Qt6Concurrent 2>/dev/null || return 1
+  case "$(pkg-config --modversion Qt6Core 2>/dev/null)" in 6.[89].*|6.[1-9][0-9].*|[7-9].*) return 0 ;; *) return 1 ;; esac
+}
 if [ -z "$QT" ]; then
-  sysqt="$(pkg-config --modversion Qt6Core 2>/dev/null || true)"
-  case "$sysqt" in
-    6.[89].*|6.[1-9][0-9].*|[7-9].*) echo "Using the system Qt $sysqt" ;;
-    *)
-      say "Your system Qt (${sysqt:-none}) is older than 6.8, fetching Qt 6.8.3 (about 400 MB, once)"
-      python3 -m pip install --user -q aqtinstall
-      "$HOME/.local/bin/aqt" install-qt linux desktop 6.8.3 linux_gcc_64 -m qtnetworkauth -O "$HOME/Qt"
-      QT="$HOME/Qt/6.8.3/gcc_64"
-      ;;
-  esac
+  if ! system_qt_ok && [ "${TURBOMC_NO_DEPS:-0}" != 1 ] && command -v apt-get >/dev/null; then
+    say "Installing the Qt development packages (asks for your password)"
+    for p in qt6-base-dev qt6-base-private-dev qt6-networkauth-dev libqt6core5compat6-dev qt6-svg-dev; do
+      sudo apt-get install -y "$p" >/dev/null 2>&1 || echo "(could not install $p)"
+    done
+  fi
+  if system_qt_ok; then
+    echo "Using the system Qt $(pkg-config --modversion Qt6Core)"
+  else
+    say "Your system Qt ($(pkg-config --modversion Qt6Core 2>/dev/null || echo none)) is older than 6.8 or lacks a module, fetching Qt 6.8.3 (about 400 MB, once)"
+    python3 -m pip install --user -q aqtinstall 2>/dev/null || python3 -m pip install --user -q --break-system-packages aqtinstall
+    "$HOME/.local/bin/aqt" install-qt linux desktop 6.8.3 linux_gcc_64 -m qtnetworkauth -O "$HOME/Qt"
+    QT="$HOME/Qt/6.8.3/gcc_64"
+  fi
 fi
 
 # ---------------------------------------------------------------- build
