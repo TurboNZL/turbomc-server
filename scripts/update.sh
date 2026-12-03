@@ -3,14 +3,15 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbomc-server/main/scripts/update.sh | bash
 #
-# What it does: gets the latest source, builds the core (C++) and the window (Rust), and puts a
-# `turbomc-server` command in ~/.local/bin. Your servers and settings are never touched
+# What it does: downloads the ready-made build that GitHub makes of every update (seconds), or, if there is none
+# for your machine, gets the source and builds it (minutes), then puts a `turbomc-server` command in ~/.local/bin. Your servers and settings are never touched
 # (they live in ~/.local/share/TurboMCServer). Nothing runs unless you run this.
 #
 # Options (environment variables):
 #   TURBOMC_SRC=dir    where the source lives (default ~/.local/share/turbomc-src)
 #   TURBOMC_QT=dir     a Qt 6.8+ install (e.g. ~/Qt/6.8.3/gcc_64); otherwise the system Qt is used if it is new enough
 #   TURBOMC_NO_DEPS=1  do not try to install missing packages
+#   TURBOMC_BUILD=1    build from source instead of using the ready-made build from GitHub
 set -euo pipefail
 
 SRC="${TURBOMC_SRC:-$HOME/.local/share/turbomc-src}"
@@ -18,6 +19,57 @@ BIN="$HOME/.local/bin"
 REPO="https://github.com/TurboNZL/turbomc-server"
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mProblem: %s\033[0m\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- prebuilt (fast path)
+# GitHub builds a ready-to-run copy of every commit on main. Use it unless asked to build, or if it is not available.
+APP="${TURBOMC_APP:-$HOME/.local/share/turbomc-app}"
+ASSET="${TURBOMC_ASSET:-https://github.com/TurboNZL/turbomc-server/releases/download/nightly}"
+runtime_missing() { LD_LIBRARY_PATH="$1/lib" ldd "$1/bin/turbomc-ui" "$1/bin/turbomc-server" 2>/dev/null | grep "not found" | sort -u || true; }
+install_runtime_pkgs() {
+  [ "${TURBOMC_NO_DEPS:-0}" = 1 ] && return
+  if command -v pacman >/dev/null; then
+    sudo pacman -S --needed --noconfirm libxkbcommon-x11 wayland fontconfig vulkan-icd-loader mesa libglvnd libxcb xcb-util-cursor \
+      xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm jre-openjdk-headless >/dev/null 2>&1 || true
+  elif command -v apt-get >/dev/null; then
+    sudo apt-get install -y libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 \
+      libxcb-shape0 libxcb-xinerama0 libfontconfig1 libvulkan1 libwayland-client0 mesa-vulkan-drivers default-jre-headless >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null; then
+    sudo dnf install -y libxkbcommon-x11 xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm fontconfig \
+      vulkan-loader wayland-devel mesa-vulkan-drivers java-17-openjdk-headless >/dev/null 2>&1 || true
+  fi
+}
+try_prebuilt() {
+  [ "${TURBOMC_BUILD:-0}" = 1 ] && return 1
+  [ "$(uname -m)" = x86_64 ] || return 1
+  command -v curl >/dev/null && command -v tar >/dev/null || return 1
+  local tmp new
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
+  say "Looking for the latest ready-made build"
+  curl -fsSL -o "$tmp/COMMIT" "$ASSET/COMMIT" 2>/dev/null || { echo "No ready-made build is published yet."; return 1; }
+  if [ -f "$APP/COMMIT" ] && cmp -s "$APP/COMMIT" "$tmp/COMMIT"; then
+    echo "Already on the latest build ($(cut -c1-9 "$APP/COMMIT"))."
+  else
+    say "Downloading it (about 100 MB)"
+    curl -fL --progress-bar -o "$tmp/app.tar.gz" "$ASSET/turbomc-server-linux-x86_64.tar.gz" || return 1
+    tar -C "$tmp" -xzf "$tmp/app.tar.gz" || return 1
+    new="$tmp/turbomc-server"
+    [ -x "$new/bin/turbomc-ui" ] || return 1
+    if [ -n "$(runtime_missing "$new")" ]; then
+      say "Installing a few system libraries it needs (asks for your password)"
+      install_runtime_pkgs
+    fi
+    [ -n "$(runtime_missing "$new")" ] && { echo "Still missing: $(runtime_missing "$new" | tr '\n' ' ')"; return 1; }
+    rm -rf "$APP.old"; [ -d "$APP" ] && mv "$APP" "$APP.old"
+    mkdir -p "$(dirname "$APP")"; mv "$new" "$APP"; rm -rf "$APP.old"
+  fi
+  mkdir -p "$BIN"; ln -sf "$APP/turbomc-ui.sh" "$BIN/turbomc-server"; ln -sf "$APP/turbomc-server.sh" "$BIN/turbomc-server-classic"
+  command -v java >/dev/null || echo "Note: no Java found. Servers need one (Arch: sudo pacman -S jre-openjdk-headless)."
+  case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: add $BIN to your PATH to run it by name (fish: fish_add_path ~/.local/bin)" ;; esac
+  say "Done. Start it with:  turbomc-server"
+  return 0
+}
+if try_prebuilt; then exit 0; fi
+echo "Falling back to building from source."
 
 # ---------------------------------------------------------------- packages
 need_pkgs() {

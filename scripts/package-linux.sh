@@ -132,6 +132,12 @@ Description: Run, update and manage Minecraft servers from one window
  Fork of Prism Launcher; not affiliated with Prism Launcher, Mojang or Microsoft.
 CTRL
 
+echo "== portable tarball (unpack anywhere, run turbomc-ui.sh; used by scripts/update.sh)"
+echo "${GITHUB_SHA:-$(git -C "$BUILD/.." rev-parse HEAD 2>/dev/null || echo unknown)}" > "$ROOT/$APP/COMMIT"
+if [ -n "$UI_BIN" ]; then
+    tar -C "$ROOT/opt" -czf "$OUT/turbomc-server-linux-x86_64.tar.gz" "$NAME"
+fi
+
 echo "== build deb"
 DEB="$OUT/${NAME}_${VERSION}_amd64.deb"
 dpkg-deb --build --root-owner-group -Zxz "$ROOT" "$DEB" >/dev/null
