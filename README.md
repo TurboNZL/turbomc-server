@@ -89,6 +89,16 @@ cd ui && TURBOMC_CORE=../build/turbomc-server cargo run --release
 
 Working in the new window: server list, create a server (software and version list, progress), start / stop / kill, EULA and Java prompts, live console with a command box, switching a server's software or version (the world is backed up first), `server.properties` editor, backups (create, restore, delete). Placeholders: mods and plugins, worlds, notes, settings, and everything on the roadmap below.
 
+## ⚡ Install or update in one paste (builds from source)
+
+Works on Arch, Debian/Ubuntu and Fedora. It installs what it needs, builds, and puts a `turbomc-server` command in `~/.local/bin`. Run the same line again any time to update. Your servers are never touched.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbomc-server/main/scripts/update.sh | bash
+```
+
+The first run takes a while (it compiles everything); later runs only rebuild what changed.
+
 ## 📦 Installing (early builds)
 
 Linux (Debian / Ubuntu) builds are published as a rolling **nightly** release of the latest commit on `main`:
