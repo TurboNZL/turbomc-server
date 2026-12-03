@@ -468,9 +468,31 @@ fn settings_page(app: &App) -> Node {
             .child(text_input(t, &format!("input:{id}"), app.input(&id), placeholder, focused).w(w))
             .child(label(hint).size(11.0).color(t.role("muted")))
     };
+    let p = &app.playit;
+    let tunnel: Node = {
+        let mut c = col().gap(6.0).pad_xy(6.0, 10.0)
+            .child(label("Let friends join from anywhere (playit.gg)").bold().size(t.num("text_md")).color(t.role("text")))
+            .child(label("No port forwarding needed. The playit program runs only while this server runs, and only if you turn it on.").size(11.0).color(t.role("muted")));
+        if !p.installed {
+            c = c.child(row().gap(8.0).align(Align::Center).child(button(t, "pl:install", if p.busy { "Downloading..." } else { "Install playit" }, ButtonKind::Normal, hov(app, "pl:install"), !p.busy))
+                .child(label("Downloads the official program from playit-cloud on GitHub.").size(11.0).color(t.role("muted"))));
+        } else if !p.linked {
+            c = c.child(row().gap(8.0).align(Align::Center).child(button(t, "pl:link", "Link your playit account", ButtonKind::Normal, hov(app, "pl:link"), p.state != "linking"))
+                .child(label(if p.state == "linking" { format!("Waiting for you to approve: {}", p.claim_url) } else { "Opens playit.gg in your browser.".to_string() }).size(11.0).color(t.role("muted"))));
+        } else {
+            c = c.child(row().gap(10.0).align(Align::Center)
+                .child(checkbox(t, "pl:toggle", app.pl_enabled, "Open this server to the internet with playit"))
+                .child(spacer())
+                .child(button(t, "pl:unlink", "Unlink account", ButtonKind::Normal, hov(app, "pl:unlink"), true)));
+            let line = if !p.message.is_empty() { p.message.clone() } else if !app.pl_address.is_empty() { format!("Players join with: {}", app.pl_address) } else { "The address appears here once the server starts.".to_string() };
+            c = c.child(label(if p.state == "running" && !app.pl_address.is_empty() { format!("Players join with: {}", app.pl_address) } else { line }).size(t.num("text_md")).color(if p.state == "error" { t.role("err") } else { t.role("muted") }));
+        }
+        c
+    };
     col().grow(1.0).gap(8.0)
         .child(col().grow(1.0).pad(6.0).bg(t.role("console_bg")).border(1.0, t.role("border")).radius(t.num("radius_card").min(12.0)).clip()
             .child(col().gap(4.0)
+                .child(tunnel)
                 .child(field("max", "Maximum memory (MB)", "Leave empty for Java's default. 2048 is 2 GB.", "e.g. 4096", 220.0))
                 .child(field("min", "Starting memory (MB)", "Usually the same as the maximum, or empty.", "e.g. 1024", 220.0))
                 .child(field("args", "Extra Java arguments", "Added before -jar. Most servers don't need any.", "", 560.0))

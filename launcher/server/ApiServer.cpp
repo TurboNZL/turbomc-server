@@ -17,6 +17,7 @@
 #include "InstanceList.h"
 #include "launch/LogModel.h"
 #include "minecraft/MinecraftInstance.h"
+#include "server/Playit.h"
 #include "server/ServerAddons.h"
 #include "server/ServerBackup.h"
 #include "server/ServerCreationTask.h"
@@ -90,6 +91,12 @@ QString notesPath(MinecraftInstance* instance)
 ApiServer::ApiServer(QObject* parent) : QObject(parent)
 {
     connect(&m_server, &QLocalServer::newConnection, this, &ApiServer::onNewConnection);
+    m_playit = new Playit(this);
+    connect(m_playit, &Playit::changed, this, [this] {
+        QJsonObject event = m_playit->status();
+        event["event"] = "playit.changed";
+        broadcast(event);
+    });
     m_idleTimer.setInterval(2000);
     connect(&m_idleTimer, &QTimer::timeout, this, [this] {
         bool busy = !m_clients.isEmpty();
@@ -245,11 +252,35 @@ void ApiServer::watchInstances()
         });
         connect(process, &Process::stateChanged, this, [this, id](Process::State state) {
             broadcast({ { "event", "server.state" }, { "server", id }, { "state", stateName(state) } });
+            updateTunnels();
         });
         connect(process, &Process::exited, this, [this, id](int code, bool crashed) {
             broadcast({ { "event", "server.exited" }, { "server", id }, { "code", code }, { "crashed", crashed } });
         });
     }
+}
+
+void ApiServer::updateTunnels()
+{
+    QList<Playit::Wanted> wanted;
+    auto list = APPLICATION->instances();
+    for (int i = 0; i < list->count(); ++i) {
+        auto* instance = list->at(i);
+        if (!instance || instance->serverProcess()->state() == Process::State::Stopped) {
+            continue;
+        }
+        if (!Playit::serverConfig(instance->instanceRoot()).value("enabled").toBool()) {
+            continue;
+        }
+        Properties props;
+        props.load(propertiesPath(instance));
+        Playit::Wanted w;
+        w.root = instance->instanceRoot();
+        w.name = instance->name();
+        w.port = props.value("server-port").toInt() > 0 ? props.value("server-port").toInt() : 25565;
+        wanted.append(w);
+    }
+    m_playit->setWanted(wanted);
 }
 
 void ApiServer::watchTask(Task* task, int number, std::function<void(bool, QString)> done)
@@ -349,6 +380,24 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         watchTask(task, number, nullptr);
         ok(QJsonObject{ { "task", number } });
         task->start();
+        return;
+    }
+
+    if (method == "playit.status") {
+        ok(m_playit->status());
+        return;
+    }
+    if (method == "playit.install") {
+        m_playit->install([ok, fail](const QString& err) { err.isEmpty() ? ok(QJsonObject{}) : fail(err); });
+        return;
+    }
+    if (method == "playit.link") {
+        m_playit->startLink([ok, fail](const QString& err, const QString& url) { err.isEmpty() ? ok(QJsonObject{ { "url", url } }) : fail(err); });
+        return;
+    }
+    if (method == "playit.unlink") {
+        m_playit->unlink();
+        ok(QJsonObject{});
         return;
     }
 
@@ -516,6 +565,14 @@ void ApiServer::dispatch(const QString& method, const QJsonObject& params, const
         watchTask(task, number, [this](bool, QString) { broadcast({ { "event", "addons.changed" } }); });
         ok(QJsonObject{ { "task", number } });
         task->start();
+    } else if (method == "servers.playit.get") {
+        const auto config = Playit::serverConfig(instance->instanceRoot());
+        ok(QJsonObject{ { "enabled", config.value("enabled").toBool() }, { "address", m_playit->addressFor(instance->instanceRoot()) } });
+    } else if (method == "servers.playit.set") {
+        auto config = Playit::serverConfig(instance->instanceRoot());
+        config["enabled"] = params.value("enabled").toBool();
+        Playit::setServerConfig(instance->instanceRoot(), config) ? ok(QJsonObject{}) : fail("could not save");
+        updateTunnels();
     } else if (method == "servers.notes.get") {
         QFile file(notesPath(instance));
         ok(QJsonObject{ { "text", file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString() } });

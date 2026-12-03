@@ -15,6 +15,8 @@ class Task;
 
 namespace Server {
 
+class Playit;
+
 /// A local JSON API for UIs. One JSON object per line over a local socket.
 ///
 /// Request:  {"id": 1, "method": "servers.list", "params": {...}}
@@ -41,11 +43,13 @@ class ApiServer : public QObject {
 
     void broadcast(const QJsonObject& event);
     void watchInstances();
+    void updateTunnels();
     void watchTask(Task* task, int number, std::function<void(bool, QString)> done);
 
     QJsonObject describe(MinecraftInstance* instance) const;
     MinecraftInstance* find(const QJsonObject& params, QString* error) const;
 
+    Playit* m_playit = nullptr;
     QLocalServer m_server;
     QList<QLocalSocket*> m_clients;
     QHash<QLocalSocket*, QByteArray> m_buffers;

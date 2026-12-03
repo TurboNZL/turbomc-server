@@ -97,6 +97,23 @@ pub struct Addon {
     pub enabled: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Playit {
+    pub installed: bool,
+    pub linked: bool,
+    pub state: String,
+    pub message: String,
+    pub claim_url: String,
+    pub busy: bool,
+}
+
+impl Playit {
+    fn from_json(v: &Value, busy: bool) -> Playit {
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        Playit { installed: v["installed"].as_bool().unwrap_or(false), linked: v["linked"].as_bool().unwrap_or(false), state: s("state"), message: s("message"), claim_url: s("claimUrl"), busy }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub project: String,
@@ -139,6 +156,10 @@ enum Tag {
     Notes,
     Worlds,
     Settings,
+    PlayitStatus,
+    PlayitServer,
+    PlayitLink,
+    PlayitInstall,
     Refresh(String),
     Quiet,
 }
@@ -172,6 +193,9 @@ pub struct App {
     pub worlds: Vec<(String, u64, bool)>,
     pub world_sel: Option<usize>,
     pub notes_dirty: bool,
+    pub playit: Playit,
+    pub pl_enabled: bool,
+    pub pl_address: String,
     pub console: HashMap<String, Vec<(String, String)>>,
     pub scroll: HashMap<String, f32>,
     pub follow: bool,
@@ -213,6 +237,9 @@ impl App {
             worlds: vec![],
             world_sel: None,
             notes_dirty: false,
+            playit: Playit::default(),
+            pl_enabled: false,
+            pl_address: String::new(),
             console: HashMap::new(),
             scroll: HashMap::new(),
             follow: true,
@@ -344,6 +371,8 @@ impl App {
             }
             Page::Settings => {
                 self.call(Tag::Settings, "servers.settings.get", json!({ "id": id }));
+                self.call(Tag::PlayitStatus, "playit.status", json!({}));
+                self.call(Tag::PlayitServer, "servers.playit.get", json!({ "id": id }));
             }
             Page::Backups => {
                 self.backup_sel = None;
@@ -408,6 +437,13 @@ impl App {
         let str_of = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         match v.get("event").and_then(Value::as_str).unwrap_or("") {
             "servers.changed" => self.call(Tag::List, "servers.list", json!({})),
+            "playit.changed" => {
+                let busy = self.playit.busy;
+                self.playit = Playit::from_json(v, busy);
+                if let Screen::Server(sid, Page::Settings) = self.screen.clone() {
+                    self.call(Tag::PlayitServer, "servers.playit.get", json!({ "id": sid }));
+                }
+            }
             "addons.changed" => {
                 if let Screen::Server(sid, Page::Plugins) = self.screen.clone() {
                     self.call(Tag::Addons, "servers.addons.list", json!({ "id": sid }));
@@ -566,6 +602,30 @@ impl App {
             Tag::Props if ok => {
                 self.props = result.as_array().map(|a| a.iter().map(|p| (p["key"].as_str().unwrap_or("").to_string(), p["value"].as_str().unwrap_or("").to_string(), p["description"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
             }
+            Tag::PlayitStatus if ok => self.playit = Playit::from_json(&result, self.playit.busy),
+            Tag::PlayitServer if ok => {
+                self.pl_enabled = result["enabled"].as_bool().unwrap_or(false);
+                self.pl_address = result["address"].as_str().unwrap_or("").to_string();
+            }
+            Tag::PlayitInstall => {
+                self.playit.busy = false;
+                if ok {
+                    self.playit.installed = true;
+                    self.toast("playit is installed.");
+                } else {
+                    self.dialog = Some(Dialog::Message { title: "Could not install playit".into(), text: error });
+                }
+            }
+            Tag::PlayitLink => {
+                if ok {
+                    let url = result["url"].as_str().unwrap_or("").to_string();
+                    let _ = std::process::Command::new("xdg-open").arg(&url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+                    self.playit.claim_url = url;
+                    self.playit.state = "linking".into();
+                } else {
+                    self.dialog = Some(Dialog::Message { title: "Could not link playit".into(), text: error });
+                }
+            }
             Tag::Notes if ok => {
                 self.inputs.insert("notes".into(), result["text"].as_str().unwrap_or("").to_string());
                 self.notes_dirty = false;
@@ -710,6 +770,22 @@ impl App {
                         self.call(Tag::Worlds, "servers.worlds.list", json!({ "id": sid }));
                         self.toast("That world will load next time the server starts.");
                     }
+                }
+            }
+            "pl:install" => {
+                self.playit.busy = true;
+                self.call(Tag::PlayitInstall, "playit.install", json!({}));
+            }
+            "pl:link" => self.call(Tag::PlayitLink, "playit.link", json!({})),
+            "pl:unlink" => {
+                self.call(Tag::Quiet, "playit.unlink", json!({}));
+                self.call(Tag::PlayitStatus, "playit.status", json!({}));
+            }
+            "pl:toggle" => {
+                if let Screen::Server(sid, _) = self.screen.clone() {
+                    self.pl_enabled = !self.pl_enabled;
+                    self.call(Tag::Quiet, "servers.playit.set", json!({ "id": sid, "enabled": self.pl_enabled }));
+                    self.toast(if self.pl_enabled { "The tunnel starts with the server." } else { "The tunnel is off for this server." });
                 }
             }
             "notes:save" => {
