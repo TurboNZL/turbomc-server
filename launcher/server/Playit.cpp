@@ -67,7 +67,7 @@ bool Playit::linked() const
 
 QJsonObject Playit::status() const
 {
-    return { { "installed", installed() }, { "linked", linked() }, { "state", m_state }, { "message", m_message }, { "claimUrl", m_claimUrl } };
+    return { { "installed", installed() }, { "linked", linked() }, { "state", m_state }, { "message", m_message }, { "claimUrl", m_claimUrl }, { "tunnelUrl", m_tunnelUrl } };
 }
 
 void Playit::setState(const QString& state, const QString& message)
@@ -253,49 +253,47 @@ void Playit::reconcile()
 
 void Playit::createTunnels()
 {
-    setState("starting", tr("Setting up the tunnel..."));
+    setState("starting", tr("Looking up your tunnel..."));
     post("/v1/agents/rundata", {}, secret(), [this](const QString& error, const QJsonValue& data) {
         if (!error.isEmpty()) {
             setState("error", tr("Could not reach playit: %1").arg(error));
             return;
         }
-        const auto run = data.toObject();
-        m_agentId = run.value("agent_id").toString();
-        const auto tunnels = run.value("tunnels").toArray();
-        bool creating = false;
-        for (const auto& w : m_wanted) {
-            const QString name = "turbomc-" + QFileInfo(w.root).fileName();
-            bool found = false;
-            for (const auto& t : tunnels) {
+        m_agentId = data.toObject().value("agent_id").toString();
+        // playit only lets its own website create tunnels, so we read what exists
+        post("/v1/tunnels/list", {}, secret(), [this](const QString& err, const QJsonValue& list) {
+            if (!err.isEmpty()) {
+                setState("error", tr("Could not read your tunnels: %1").arg(err));
+                return;
+            }
+            QString address;
+            for (const auto& t : list.toObject().value("tunnels").toArray()) {
                 const auto o = t.toObject();
-                if (o.value("name").toString() == name) {
-                    found = true;
-                    const QString domain = o.value("assigned_domain").toString();
-                    const QString custom = o.value("custom_domain").toString();
-                    const QString host = !custom.isEmpty() ? custom : domain;
-                    m_addresses[w.root] = host;
+                if (o.value("tunnel_type").toString() != "minecraft-java" && !o.value("tunnel_type").isNull()) {
+                    continue;
+                }
+                for (const auto& c : o.value("connect_addresses").toArray()) {
+                    const auto ca = c.toObject();
+                    const QString candidate = ca.value("address").toString().isEmpty() ? ca.value("domain").toString() : ca.value("address").toString();
+                    if (address.isEmpty() && !candidate.isEmpty()) {
+                        address = candidate;
+                    }
+                }
+                if (!address.isEmpty()) {
+                    break;
                 }
             }
-            if (!found) {
-                creating = true;
-                post("/v1/tunnels/create",
-                     { { "name", name }, { "tunnel_type", "minecraft-java" }, { "port_type", "tcp" }, { "port_count", 1 },
-                       { "origin", QJsonObject{ { "type", "agent" },
-                                                { "data", QJsonObject{ { "agent_id", m_agentId }, { "local_ip", "127.0.0.1" }, { "local_port", w.port } } } } },
-                       { "enabled", true } },
-                     secret(), [this](const QString& err, const QJsonValue&) {
-                         if (!err.isEmpty()) {
-                             setState("error", tr("Could not create the tunnel: %1").arg(err));
-                             return;
-                         }
-                         createTunnels();  // read it back for the address
-                     });
-                break;
+            if (address.isEmpty()) {
+                m_tunnelUrl = QString("https://playit.gg/account/setup/new-tunnel?agent_id=%1").arg(m_agentId);
+                setState("needs_tunnel", tr("Create a Minecraft Java tunnel on playit.gg, then start the server again."));
+                return;
             }
-        }
-        if (!creating) {
+            m_tunnelUrl.clear();
+            for (const auto& w : m_wanted) {
+                m_addresses[w.root] = address;
+            }
             startAgent();
-        }
+        });
     });
 }
 

@@ -485,6 +485,9 @@ fn settings_page(app: &App) -> Node {
                 .child(spacer())
                 .child(button(t, "pl:unlink", "Unlink account", ButtonKind::Normal, hov(app, "pl:unlink"), true)));
             let line = if !p.message.is_empty() { p.message.clone() } else if !app.pl_address.is_empty() { format!("Players join with: {}", app.pl_address) } else { "The address appears here once the server starts.".to_string() };
+            if !p.tunnel_url.is_empty() {
+                c = c.child(button(t, "pl:tunnel", "Create a tunnel on playit.gg", ButtonKind::Primary, hov(app, "pl:tunnel"), true));
+            }
             c = c.child(label(if p.state == "running" && !app.pl_address.is_empty() { format!("Players join with: {}", app.pl_address) } else { line }).size(t.num("text_md")).color(if p.state == "error" { t.role("err") } else { t.role("muted") }));
         }
         c

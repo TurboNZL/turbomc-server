@@ -104,13 +104,14 @@ pub struct Playit {
     pub state: String,
     pub message: String,
     pub claim_url: String,
+    pub tunnel_url: String,
     pub busy: bool,
 }
 
 impl Playit {
     fn from_json(v: &Value, busy: bool) -> Playit {
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-        Playit { installed: v["installed"].as_bool().unwrap_or(false), linked: v["linked"].as_bool().unwrap_or(false), state: s("state"), message: s("message"), claim_url: s("claimUrl"), busy }
+        Playit { installed: v["installed"].as_bool().unwrap_or(false), linked: v["linked"].as_bool().unwrap_or(false), state: s("state"), message: s("message"), claim_url: s("claimUrl"), tunnel_url: s("tunnelUrl"), busy }
     }
 }
 
@@ -775,6 +776,10 @@ impl App {
             "pl:install" => {
                 self.playit.busy = true;
                 self.call(Tag::PlayitInstall, "playit.install", json!({}));
+            }
+            "pl:tunnel" => {
+                let url = self.playit.tunnel_url.clone();
+                let _ = std::process::Command::new("xdg-open").arg(&url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
             }
             "pl:link" => self.call(Tag::PlayitLink, "playit.link", json!({})),
             "pl:unlink" => {

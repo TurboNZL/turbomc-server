@@ -71,6 +71,7 @@ class Playit : public QObject {
     QString m_state = "off";
     QString m_message;
     QString m_claimUrl;
+    QString m_tunnelUrl;
     QString m_agentId;
     QHash<QString, QString> m_addresses;  // instance root -> address
     bool m_busy = false;
