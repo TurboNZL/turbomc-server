@@ -1277,3 +1277,28 @@ pub fn live_command(key: &str, value: &str) -> Option<(String, String)> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::live_command;
+
+    #[test]
+    fn whitelist_difficulty_and_gamemode_map_to_console_commands() {
+        assert_eq!(live_command("white-list", "true").unwrap().1, "whitelist on");
+        assert_eq!(live_command("white-list", "false").unwrap().1, "whitelist off");
+        assert_eq!(live_command("enforce-whitelist", "true").unwrap().1, "whitelist reload");
+        assert_eq!(live_command("difficulty", "2").unwrap().1, "difficulty normal");
+        assert_eq!(live_command("difficulty", "HARD").unwrap().1, "difficulty hard");
+        assert_eq!(live_command("gamemode", "creative").unwrap().1, "defaultgamemode creative");
+        assert_eq!(live_command("gamemode", "3").unwrap().1, "defaultgamemode spectator");
+    }
+
+    #[test]
+    fn other_properties_and_bad_values_have_no_live_command() {
+        assert!(live_command("motd", "hello").is_none());
+        assert!(live_command("max-players", "20").is_none());
+        assert!(live_command("white-list", "maybe").is_none());
+        assert!(live_command("difficulty", "9").is_none());
+        assert!(live_command("enforce-whitelist", "false").is_none());
+    }
+}
