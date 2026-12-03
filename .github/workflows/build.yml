@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push replaces a build that is still running, so an older build can never publish after a newer one.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write # needed to publish the rolling "nightly" release
 
