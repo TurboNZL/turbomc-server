@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write # needed to publish the rolling "nightly" release
+  actions: read # the core job fetches the window build made by the other job
 
 env:
   APT_DEPS: >-
@@ -23,10 +24,10 @@ env:
     libegl-dev libfontconfig1-dev dpkg-dev
 
 # The C++ core and the Rust window build at the same time on two runners, each with its own cache
-# (ccache for C++, cargo's registry and target folder for Rust). A third job puts them together.
+# (ccache for C++, cargo's registry and target folder for Rust). The core job packages and publishes once the window is ready.
 jobs:
   core:
-    name: Core (C++)
+    name: Core (C++), package and publish
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -60,22 +61,51 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
             -DLauncher_QT_VERSION_MAJOR=6 \
             -DBUILD_TESTING=OFF
 
       - name: Build
         run: cmake --build build
 
-      - name: Install into a folder (keeps file permissions inside the archive)
+      - name: Wait for the window build (it runs at the same time)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 180); do
+            if gh run download "$GITHUB_RUN_ID" --name window --dir window 2>/dev/null; then exit 0; fi
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name=="Window (Rust)") | .conclusion // ""')
+            if [ "$state" = "failure" ] || [ "$state" = "cancelled" ]; then echo "the window build did not succeed"; exit 1; fi
+            sleep 10
+          done
+          echo "timed out waiting for the window build"; exit 1
+
+      - name: Package .deb and tarball
         run: |
           cmake --install build --prefix stage >/dev/null
-          tar -C stage -czf core-stage.tar.gz .
+          VERSION="0.1.0~git$(date -u +%Y%m%d).${GITHUB_SHA::7}"
+          scripts/package-linux.sh stage "$QT_ROOT_DIR" "$VERSION" dist window/turbomc-ui
+          ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: core-stage
-          path: core-stage.tar.gz
-          retention-days: 1
+          name: turbomc-server-linux-deb
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+
+      - name: Publish rolling "nightly" release
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete nightly --cleanup-tag --yes || true
+          git rev-parse HEAD > dist/COMMIT
+          gh release create nightly dist/*.deb dist/*.tar.gz dist/COMMIT \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Nightly (latest main)" \
+            --notes "Automatic build of the latest commit on main (${GITHUB_SHA::7}). Early development: expect rough edges. Install or update on any distribution with: curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbomc-server/main/scripts/update.sh | bash"
 
   window:
     name: Window (Rust)
@@ -103,57 +133,3 @@ jobs:
           name: window
           path: ui/target/release/turbomc-ui
           retention-days: 1
-
-  package:
-    name: Package and publish
-    needs: [core, window]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install dependencies (the packager looks at the core's libraries)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $APT_DEPS
-
-      - name: Install Qt 6.8
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: 6.8.3
-          modules: qtnetworkauth
-          cache: true
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: core-stage
-      - uses: actions/download-artifact@v4
-        with:
-          name: window
-          path: window
-
-      - name: Package .deb and tarball
-        run: |
-          mkdir stage && tar -C stage -xzf core-stage.tar.gz
-          VERSION="0.1.0~git$(date -u +%Y%m%d).${GITHUB_SHA::7}"
-          scripts/package-linux.sh stage "$QT_ROOT_DIR" "$VERSION" dist window/turbomc-ui
-          ls -la dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: turbomc-server-linux-deb
-          path: |
-            dist/*.deb
-            dist/*.tar.gz
-
-      - name: Publish rolling "nightly" release
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete nightly --cleanup-tag --yes || true
-          git rev-parse HEAD > dist/COMMIT
-          gh release create nightly dist/*.deb dist/*.tar.gz dist/COMMIT \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "Nightly (latest main)" \
-            --notes "Automatic build of the latest commit on main (${GITHUB_SHA::7}). Early development: expect rough edges. Install or update on any distribution with: curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbomc-server/main/scripts/update.sh | bash"
