@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -sL * https://github.com/playit-cloud/playit-agent/releases/*)",
+      "Bash(./playit *)"
+    ]
+  }
+}
