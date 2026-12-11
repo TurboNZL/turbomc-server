@@ -23,8 +23,8 @@ env:
     libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0
     libegl-dev libfontconfig1-dev dpkg-dev
 
-# The C++ core and the Rust window build at the same time on two runners, each with its own cache
-# (ccache for C++, cargo's registry and target folder for Rust). The core job packages and publishes once the window is ready.
+# The C++ core and the window (Electron, desktop/) build at the same time on two runners, each with its own cache
+# (ccache for C++, the pnpm store for the window). The core job packages and publishes once the window is ready.
 jobs:
   core:
     name: Core (C++), package and publish
@@ -74,7 +74,7 @@ jobs:
         run: |
           for i in $(seq 1 180); do
             if gh run download "$GITHUB_RUN_ID" --name window --dir window 2>/dev/null; then exit 0; fi
-            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name=="Window (Rust)") | .conclusion // ""')
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name=="Window (Electron)") | .conclusion // ""')
             if [ "$state" = "failure" ] || [ "$state" = "cancelled" ]; then echo "the window build did not succeed"; exit 1; fi
             sleep 10
           done
@@ -84,7 +84,8 @@ jobs:
         run: |
           cmake --install build --prefix stage >/dev/null
           VERSION="0.1.0~git$(date -u +%Y%m%d).${GITHUB_SHA::7}"
-          scripts/package-linux.sh stage "$QT_ROOT_DIR" "$VERSION" dist window/turbomc-ui
+          tar -C window -xzf window/window.tar.gz
+          scripts/package-linux.sh stage "$QT_ROOT_DIR" "$VERSION" dist window/linux-unpacked
           ls -la dist
 
       - uses: actions/upload-artifact@v4
@@ -108,28 +109,39 @@ jobs:
             --notes "Automatic build of the latest commit on main (${GITHUB_SHA::7}). Early development: expect rough edges. Install or update on any distribution with: curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbomc-server/main/scripts/update.sh | bash"
 
   window:
-    name: Window (Rust)
+    name: Window (Electron)
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: desktop
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
         with:
-          workspaces: ui
+          version: 10
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-dev libxkbcommon-dev libwayland-dev libfontconfig-dev libfontconfig1-dev libxcb1-dev libvulkan-dev libgl-dev libegl-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
 
-      - name: Build the window
-        run: cargo build --release --manifest-path ui/Cargo.toml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check and test
+        run: pnpm run typecheck && pnpm test
+
+      - name: Build and pack the window
+        run: pnpm run dist
+
+      # a tarball keeps the executable bits (an artifact folder would lose them)
+      - name: Bundle
+        run: tar -C dist -czf window.tar.gz linux-unpacked
 
       - uses: actions/upload-artifact@v4
         with:
           name: window
-          path: ui/target/release/turbomc-ui
+          path: desktop/window.tar.gz
           retention-days: 1

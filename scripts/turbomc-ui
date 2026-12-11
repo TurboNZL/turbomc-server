@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts the TurboMC Server window (Electron, in ../window). Installed as bin/turbomc-ui by scripts/package-linux.sh.
+#
+# Chromium sandboxes its pages with user namespaces, or with the setuid helper chrome-sandbox where those are switched off
+# (Ubuntu 24.04+). A portable copy unpacked by a user cannot have a setuid helper, so when neither works the window starts
+# without the extra sandbox rather than not at all. It only ever shows its own local pages.
+DIR=$(dirname "$(readlink -f "$0")")/..
+WIN="$DIR/window/turbomc-server-window"
+# (Chromium also refuses to sandbox as root, which only happens in containers and test machines.)
+if [ "$(id -u)" = 0 ] || { [ "$(stat -c %u:%a "$DIR/window/chrome-sandbox" 2>/dev/null)" != "0:4755" ] && ! unshare -Ur true 2>/dev/null; }; then
+    exec "$WIN" --no-sandbox "$@"
+fi
+exec "$WIN" "$@"

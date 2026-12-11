@@ -24,18 +24,19 @@ die() { printf '\n\033[1;31mProblem: %s\033[0m\n' "$*" >&2; exit 1; }
 # GitHub builds a ready-to-run copy of every commit on main. Use it unless asked to build, or if it is not available.
 APP="${TURBOMC_APP:-$HOME/.local/share/turbomc-app}"
 ASSET="${TURBOMC_ASSET:-https://github.com/TurboNZL/turbomc-server/releases/download/nightly}"
-runtime_missing() { LD_LIBRARY_PATH="$1/lib" ldd "$1/bin/turbomc-ui" "$1/bin/turbomc-server" 2>/dev/null | grep "not found" | sort -u || true; }
+runtime_missing() { LD_LIBRARY_PATH="$1/lib" ldd "$1/window/turbomc-server-window" "$1/bin/turbomc-server" 2>/dev/null | grep "not found" | sort -u || true; }
 install_runtime_pkgs() {
   [ "${TURBOMC_NO_DEPS:-0}" = 1 ] && return
   if command -v pacman >/dev/null; then
     sudo pacman -S --needed --noconfirm libxkbcommon-x11 wayland fontconfig vulkan-icd-loader mesa libglvnd libxcb xcb-util-cursor \
-      xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm jre-openjdk-headless >/dev/null 2>&1 || true
+      xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm nss gtk3 alsa-lib libxss jre-openjdk-headless >/dev/null 2>&1 || true
   elif command -v apt-get >/dev/null; then
     sudo apt-get install -y libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 \
-      libxcb-shape0 libxcb-xinerama0 libfontconfig1 libvulkan1 libwayland-client0 mesa-vulkan-drivers default-jre-headless >/dev/null 2>&1 || true
+      libxcb-shape0 libxcb-xinerama0 libfontconfig1 libvulkan1 libwayland-client0 mesa-vulkan-drivers libnss3 libgtk-3-0 libgbm1 \
+      libasound2t64 default-jre-headless >/dev/null 2>&1 || sudo apt-get install -y libnss3 libgtk-3-0 libgbm1 libasound2 >/dev/null 2>&1 || true
   elif command -v dnf >/dev/null; then
     sudo dnf install -y libxkbcommon-x11 xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm fontconfig \
-      vulkan-loader wayland-devel mesa-vulkan-drivers java-17-openjdk-headless >/dev/null 2>&1 || true
+      vulkan-loader wayland-devel mesa-vulkan-drivers nss gtk3 alsa-lib java-17-openjdk-headless >/dev/null 2>&1 || true
   fi
 }
 try_prebuilt() {
@@ -49,7 +50,7 @@ try_prebuilt() {
   if [ -f "$APP/COMMIT" ] && cmp -s "$APP/COMMIT" "$tmp/COMMIT"; then
     echo "Already on the latest build ($(cut -c1-9 "$APP/COMMIT"))."
   else
-    say "Downloading it (about 100 MB)"
+    say "Downloading it (about 180 MB)"
     curl -fL --progress-bar -o "$tmp/app.tar.gz" "$ASSET/turbomc-server-linux-x86_64.tar.gz" || return 1
     tar -C "$tmp" -xzf "$tmp/app.tar.gz" || return 1
     new="$tmp/turbomc-server"
@@ -73,8 +74,22 @@ echo "Falling back to building from source."
 
 # ---------------------------------------------------------------- packages
 need_pkgs() {
-  command -v cmake >/dev/null && command -v ninja >/dev/null && command -v git >/dev/null && command -v cargo >/dev/null \
+  command -v cmake >/dev/null && command -v ninja >/dev/null && command -v git >/dev/null \
     && command -v pkg-config >/dev/null && [ -n "$(java17)" ]
+}
+# The window is built with Node 20.19+ (Electron + Vite). A distro Node that is too old is left alone; a private copy goes in ~/.local/share.
+NODE_DIR="$HOME/.local/share/turbomc-node"
+node_ok() { command -v node >/dev/null && node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>20||(a===20&&b>=19)?0:1)' 2>/dev/null; }
+ensure_node() {
+  [ -x "$NODE_DIR/bin/node" ] && export PATH="$NODE_DIR/bin:$PATH"
+  node_ok && return
+  say "Fetching Node.js 22 to build the window (about 30 MB, once)"
+  local v; v="$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | sed -n 's/.*node-\(v[0-9.]*\)-linux-x64.tar.xz/\1/p' | head -1)"
+  [ -n "$v" ] || die "could not find the Node.js 22 download"
+  rm -rf "$NODE_DIR"; mkdir -p "$NODE_DIR"
+  curl -fsSL "https://nodejs.org/dist/latest-v22.x/node-$v-linux-x64.tar.xz" | tar -xJ -C "$NODE_DIR" --strip-components=1
+  export PATH="$NODE_DIR/bin:$PATH"
+  node_ok || die "Node.js 22 did not install"
 }
 java17() {
   for d in /usr/lib/jvm/java-17-openjdk* /usr/lib/jvm/jdk-17* /usr/lib64/jvm/java-17*; do
@@ -85,10 +100,9 @@ install_pkgs() {
   [ "${TURBOMC_NO_DEPS:-0}" = 1 ] && return
   if command -v pacman >/dev/null; then
     say "Installing build tools (asks for your password once)"
-    sudo pacman -S --needed --noconfirm base-devel cmake ninja git pkgconf extra-cmake-modules jdk17-openjdk rustup \
+    sudo pacman -S --needed --noconfirm base-devel cmake ninja git pkgconf extra-cmake-modules jdk17-openjdk \
       qt6-base qt6-5compat qt6-svg qt6-imageformats qt6-networkauth cmark zlib tomlplusplus libarchive qrencode \
       libxkbcommon-x11 wayland fontconfig vulkan-icd-loader mesa vulkan-radeon vulkan-intel libglvnd 2>&1 | tail -3 || true
-    command -v rustup >/dev/null && rustup default stable >/dev/null 2>&1 || true
   elif command -v apt-get >/dev/null; then
     say "Installing build tools (asks for your password once)"
     # an unrelated broken apt source (missing key etc.) must not stop us
@@ -96,23 +110,18 @@ install_pkgs() {
     sudo apt-get install -y build-essential cmake ninja-build pkg-config extra-cmake-modules git curl \
       libcmark-dev cmark libarchive-dev libqrencode-dev libtomlplusplus-dev zlib1g-dev libgl-dev libvulkan-dev \
       openjdk-17-jdk-headless python3-pip libxkbcommon-x11-dev libwayland-dev libfontconfig-dev mesa-vulkan-drivers libvulkan1
-    if ! command -v cargo >/dev/null; then
-      curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
-      . "$HOME/.cargo/env"
-    fi
   elif command -v dnf >/dev/null; then
     say "Installing build tools (asks for your password once)"
-    sudo dnf install -y gcc-c++ cmake ninja-build git pkgconf extra-cmake-modules java-17-openjdk-devel cargo rust cmark-devel \
+    sudo dnf install -y gcc-c++ cmake ninja-build git pkgconf extra-cmake-modules java-17-openjdk-devel cmark-devel \
       libarchive-devel qrencode-devel tomlplusplus-devel zlib-devel mesa-libGL-devel vulkan-loader-devel libxkbcommon-x11-devel \
       wayland-devel fontconfig-devel qt6-qtbase-devel qt6-qt5compat-devel qt6-qtsvg-devel qt6-qtnetworkauth-devel
   else
-    say "I don't know this distribution's package manager. Install: a C++23 compiler, cmake, ninja, git, Rust, JDK 17 and Qt 6.8+, then run this again."
+    say "I don't know this distribution's package manager. Install: a C++23 compiler, cmake, ninja, git, JDK 17, Node.js 20.19+ and Qt 6.8+, then run this again."
   fi
 }
-[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 need_pkgs || install_pkgs
-[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
-need_pkgs || die "still missing cmake, ninja, git, cargo, pkg-config or JDK 17 (see the list above)"
+need_pkgs || die "still missing cmake, ninja, git, pkg-config or JDK 17 (see the list above)"
+ensure_node
 
 # ---------------------------------------------------------------- source
 say "Getting the latest source"
@@ -162,7 +171,7 @@ cmake -S "$SRC" -B "$SRC/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLauncher_Q
 cmake --build "$SRC/build" -j"$jobs"
 
 say "Building the window"
-( cd "$SRC/ui" && cargo build --release )
+( cd "$SRC/desktop" && npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 run dist )
 
 # ---------------------------------------------------------------- install
 say "Installing"
@@ -174,7 +183,10 @@ cat > "$BIN/turbomc-server" <<LAUNCH
 # written by scripts/update.sh
 $LIBS
 export TURBOMC_CORE="$SRC/build/turbomc-server"
-exec "$SRC/ui/target/release/turbomc-ui" "\$@"
+WIN="$SRC/desktop/dist/linux-unpacked/turbomc-server-window"
+# no setuid sandbox helper in a source build: without user namespaces the window runs without Chromium's extra sandbox
+if ! unshare -Ur true 2>/dev/null; then exec "\$WIN" --no-sandbox "\$@"; fi
+exec "\$WIN" "\$@"
 LAUNCH
 chmod +x "$BIN/turbomc-server"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: add $BIN to your PATH to run it by name (fish: fish_add_path ~/.local/bin)" ;; esac

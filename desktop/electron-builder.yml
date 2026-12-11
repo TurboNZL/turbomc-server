@@ -1,0 +1,23 @@
+# The window is packed as a plain folder (linux-unpacked) that scripts/package-linux.sh puts into the .deb and the portable
+# tarball beside the core, at /opt/turbomc-server/window/. There is no separate installer for the window alone.
+appId: org.turbonzl.TurboMCServer
+productName: TurboMC Server
+copyright: Copyright (c) 2026 TurboNZL
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+asar: true
+# only English: the other Chromium languages are 40 MB nobody reads
+electronLanguages: [en-US]
+linux:
+  target: [dir]
+  category: Game
+  executableName: turbomc-server-window
+  icon: build/icon.png
+electronDist: node_modules/electron/dist

@@ -1,0 +1,50 @@
+{
+  "name": "turbomc-server-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "description": "TurboMC Server: the window. Talks to the turbomc-server core over a local socket.",
+  "author": {
+    "name": "TurboNZL",
+    "email": "noreply@users.noreply.github.com"
+  },
+  "type": "module",
+  "main": "out/main/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "dist": "node scripts/build.mjs && electron-builder --linux dir"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "autoprefixer": "^10.6.2",
+    "electron": "38",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "postcss": "^8.5.32",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "3",
+    "turbothemes": "file:../vendor/turbothemes",
+    "typescript": "^5.6.0",
+    "vite": "^8.3.5",
+    "vitest": "^3.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  },
+  "homepage": "https://github.com/TurboNZL/turbomc-server",
+  "desktopName": "turbomc-server.desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TurboNZL/turbomc-server.git"
+  }
+}

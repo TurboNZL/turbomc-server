@@ -82,15 +82,19 @@ tested on Vanilla, Paper, Purpur and Fabric), but a lot is still on the way. The
 
 ## 🪟 How it is built now
 
-Two programs: the **core** (C++, the Prism-derived code that installs, runs and backs up servers, started with `--serve` so it has no window, see [docs/development/API.md](docs/development/API.md)) and the **window** (`ui/`, Rust, drawn with [TurboUI](https://github.com/TurboNZL/turboui)). The window starts the core by itself and talks to it over a local socket. The old Qt window is still in the tree and in the package as `turbomc-server-classic`.
+Two programs: the **core** (C++, the Prism-derived code that installs, runs and backs up servers, started with `--serve` so it has no window, see [docs/development/API.md](docs/development/API.md)) and the **window** (`desktop/`, an Electron app written in React and TypeScript on [turboengine](https://github.com/TurboNZL/turboengine): its themes, appearance picker, window frame and logo). The window starts the core by itself and talks to it over a local socket. The old Qt window is still in the tree and in the package as `turbomc-server-classic`.
 
-Try the new window from source (after building the core as below):
+The window opens straight away with a plain splash (the logo and a spinner, drawn by the HTML itself) while the core starts in the background, and the heavier pages load only when you open them.
+
+Try the new window from source (after building the core as below; needs Node 20.19 or newer):
 
 ```bash
-cd ui && TURBOMC_CORE=../build/turbomc-server cargo run --release
+cd desktop && npx -y pnpm@10 install && TURBOMC_CORE=../build/turbomc-server npx -y pnpm@10 start
 ```
 
-Working in the new window: server list, create a server (software and version list, progress), start / stop / kill, EULA and Java prompts, live console with a command box, switching a server's software or version (the world is backed up first), `server.properties` editor, backups (create, restore, delete). Also: Modrinth mods and plugins, worlds, notes, per-server settings, playit.gg, network and disk pages. Everything else is on the roadmap below.
+Working in the new window: server list with groups, **import an existing server folder** (drop it on the window or choose it; the window reads its software, version, Java and memory and can start it right away so you can test it), create a server (software and version list, progress), start / stop / kill, EULA and Java prompts (Java is downloaded for you), live console with a command box, switching a server's software or version (the world is backed up first), `server.properties` editor, backups (create, restore, delete), Modrinth mods and plugins, worlds, notes, per-server memory and Java settings, playit.gg, network (LAN address, port check, UPnP) and disk pages, and the appearance picker (UI styles, palettes, light and dark). Everything else is on the roadmap below.
+
+The logo is made with turboengine's logo framework: `branding/logo.json` (the pickaxe emblem in magenta beside the engine mark) and `node scripts/gen-icons.mjs` writes the app icons.
 
 ## ⚡ Install or update in one paste
 

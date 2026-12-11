@@ -1,0 +1,17 @@
+{
+  "name": "TurboMC Server",
+  "emblem": "pickaxe",
+  "emblemColor": "#ef3fe0",
+  "out": {
+    "svg": "branding/icon.svg",
+    "mono": "branding/icon-mono.svg",
+    "symbolSvg": "branding/symbol.svg",
+    "png": [
+      ["branding/icon-512.png", 512],
+      ["desktop/build/icon.png", 512],
+      ["desktop/build/icon-256.png", 256],
+      ["program_info/org.turbonzl.TurboMCServer_256.png", 256]
+    ],
+    "symbolPng": [["branding/symbol-32.png", 32], ["branding/symbol-48.png", 48]]
+  }
+}

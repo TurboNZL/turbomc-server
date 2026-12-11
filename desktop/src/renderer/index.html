@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://github.com https://objects.githubusercontent.com; font-src 'self' data:" />
+    <title>TurboMC Server</title>
+    <!--
+      The splash is plain HTML and CSS so it paints the moment the window exists, before the app's script is even read.
+      Its motion is transform/opacity only, which the compositor runs off the main thread: it keeps moving while the script loads.
+      main.tsx fades it out once the first screen is ready (window.__splashDone).
+    -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0b0e; }
+      #splash { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #0b0b0e; color: #d7d7de;
+        font: 500 13px/1.4 system-ui, -apple-system, 'Segoe UI', Ubuntu, sans-serif; transition: opacity 180ms ease-out; }
+      #splash.done { opacity: 0; pointer-events: none; }
+      #splash .wrap { display: grid; justify-items: center; gap: 18px; }
+      #splash .mark { position: relative; width: 112px; height: 112px; }
+      #splash .splash-logo { width: 112px; height: 112px; display: block; animation: splash-in 420ms cubic-bezier(.2,.8,.2,1) both, splash-breathe 2.4s ease-in-out 420ms infinite; will-change: transform; }
+      #splash .ring { position: absolute; inset: -10px; border-radius: 50%; border: 2px solid transparent; border-top-color: #ef3fe0; border-right-color: rgba(239,63,224,.35);
+        animation: splash-spin 900ms linear infinite; will-change: transform; }
+      #splash .name { font-size: 15px; font-weight: 650; letter-spacing: .01em; color: #f2f2f5; animation: splash-fade 500ms 120ms both; }
+      #splash .say { min-height: 1.4em; color: #8c8c99; animation: splash-fade 500ms 220ms both; }
+      @keyframes splash-in { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+      @keyframes splash-breathe { 50% { transform: scale(1.035); } }
+      @keyframes splash-spin { to { transform: rotate(360deg); } }
+      @keyframes splash-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } }
+    </style>
+  </head>
+  <body>
+    <div id="splash" role="status" aria-live="polite">
+      <div class="wrap">
+        <div class="mark"><!--LOGO--><div class="ring"></div></div>
+        <div class="name">TurboMC Server</div>
+        <div class="say" id="splash-say">Starting…</div>
+      </div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

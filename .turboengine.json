@@ -1,0 +1,20 @@
+{
+  "engine": {
+    "repo": "TurboNZL/turboengine",
+    "ref": "2146dbe"
+  },
+  "modules": [
+    "appearance",
+    "window-frame",
+    "logos"
+  ],
+  "themes": "on",
+  "moved": {
+    "apps/web/src/components/WindowFrame.tsx": "desktop/src/renderer/components/WindowFrame.tsx",
+    "apps/electron/src/main.ts": "desktop/electron/main.ts",
+    "apps/electron/src/preload.ts": "desktop/electron/preload.ts",
+    "apps/web/src/index.css": "desktop/src/renderer/index.css",
+    "apps/web/tailwind.config.ts": "desktop/tailwind.config.ts"
+  },
+  "notes": "The window is desktop/ (Electron, React, Vite) over the C++ core, which is the Prism-derived turbomc-server started with --serve and spoken to as JSON lines over a local socket (docs/development/API.md). turbothemes is vendored in vendor/turbothemes (scripts/sync-themes.mjs refreshes it) because the app has no server of its own to fetch theme updates from. The picker uses the electron-react variant of appearance with a TurboMC mock as its preview. Logo: emblem pickaxe, emblemColor #ef3fe0 (magenta). Not a self-hosted server app, so the self-hosted-server bundle does not apply. Releases and updates go through this repo's own nightly CI and scripts/update.sh (one-paste install), not the engine's release-pipeline, prebuilt-release or updaters modules; guides-and-docs not adopted yet."
+}

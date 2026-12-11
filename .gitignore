@@ -42,6 +42,7 @@ tags
 .DS_Store
 
 branding/
+!/branding/
 secrets/
 run/
 
@@ -62,3 +63,6 @@ flatbuild
 
 # Snap
 *.snap
+
+# the window's icons (desktop/build is electron-builder's resources folder, not a build output)
+!/desktop/build/
