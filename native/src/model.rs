@@ -304,11 +304,11 @@ mod tests {
     fn the_history_replaces_lines_that_raced_it_and_later_lines_follow() {
         let mut m = connected();
         let id = sent(&mut m)[0].0;
-        m.receive(r#"{"event":"console.line","server":"a","text":"one","level":"Info"}"#);
+        m.receive(r#"{"event":"console.line","server":"a","text":"one","level":"info"}"#);
         m.receive(&json!({ "id": id, "ok": true, "result": [{ "text": "one", "level": "info" }] }).to_string());
-        m.receive(r#"{"event":"console.line","server":"a","text":"two","level":"Warning"}"#);
+        m.receive(r#"{"event":"console.line","server":"a","text":"two","level":"warn"}"#);
         let got: Vec<_> = m.consoles["a"].lines.iter().map(|l| (l.text.as_str(), l.level.as_str())).collect();
-        assert_eq!(got, [("one", "info"), ("two", "warning")]);
+        assert_eq!(got, [("one", "info"), ("two", "warn")]);
     }
 
     #[test]

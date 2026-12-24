@@ -6,7 +6,7 @@ import json, os, socket, threading, time
 path = os.environ["TURBOMC_SOCKET"]
 servers = [dict(id=i, name=n, softwareName=s, version="1.21.4", state="stopped", group=g, path="/tmp") for i, n, s, g in
            [("a", "Survival", "Paper", ""), ("b", "Creative flat", "Fabric", ""), ("c", "Modded night", "Fabric", "Friends")]]
-history = {s["id"]: [{"level": "Launcher", "text": "Minecraft server prepared"}] for s in servers}
+history = {s["id"]: [{"level": "manager", "text": "Minecraft server prepared"}] for s in servers}
 agreed = set()
 
 def serve(client):
@@ -14,7 +14,7 @@ def serve(client):
     def send(obj):
         with lock:
             client.sendall((json.dumps(obj) + "\n").encode())
-    def line(sid, text, level="Info"):
+    def line(sid, text, level="info"):
         history[sid].append({"level": level, "text": text})
         send({"event": "console.line", "server": sid, "text": text, "level": level})
     def state(server, value):
@@ -25,8 +25,8 @@ def serve(client):
         for i in range(60):
             line(server["id"], f"[12:00:{i:02d}] [Server thread/INFO]: Preparing spawn area: {i * 100 // 59}%")
             time.sleep(0.03)
-        line(server["id"], "[12:01:00] [Server thread/WARN]: Can't keep up! Is the server overloaded?", "Warning")
-        line(server["id"], "[12:01:01] [Server thread/ERROR]: Could not pass event to ExamplePlugin", "Error")
+        line(server["id"], "[12:01:00] [Server thread/WARN]: Can't keep up! Is the server overloaded?", "warn")
+        line(server["id"], "[12:01:01] [Server thread/ERROR]: Could not pass event to ExamplePlugin", "error")
         line(server["id"], '[12:01:02] [Server thread/INFO]: Done (3.2s)! For help, type "help"')
         state(server, "running")
     for raw in client.makefile():
@@ -48,7 +48,7 @@ def serve(client):
             ok({})
         elif method == "servers.command":
             ok({})
-            line(server["id"], f"> {params['text']}", "Launcher")
+            line(server["id"], f"> {params['text']}", "manager")
             line(server["id"], f"[12:02:00] [Server thread/INFO]: ran: {params['text']}")
         elif method in ("servers.stop", "servers.kill"):
             ok({})

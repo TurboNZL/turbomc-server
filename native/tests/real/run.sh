@@ -42,6 +42,8 @@ console | grep -q 'ran: say hello' && echo "command reached the server" || { ech
 click 873 36 5                      # Stop
 shot 5-stopped
 [ "$(state)" = stopped ] && echo "stopped from the window" || { echo "still $(state)"; failed=1; }
+# the window colours lines by these names, so the core must still use them
+console | python3 -c 'import json,sys; l={x["level"] for x in json.load(sys.stdin)}; print("levels:", sorted(l)); sys.exit(not {"warn","manager"} <= l)' || { echo "the core's level names are not the ones the window colours"; failed=1; }
 kill -0 $app && echo "window still running" || failed=1
 ps -o rss= -p $app | awk '{print "window resident memory, software graphics: " int($1/1024) " MiB"}'
 kill $app $core $x 2>/dev/null || true

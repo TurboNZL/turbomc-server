@@ -295,9 +295,9 @@ impl View {
             (self.text, self.job) = (String::new(), LayoutJob::default());
             for (i, line) in console.lines.iter().enumerate() {
                 let colour = match line.level.as_str() {
-                    "warning" => p.warn,
+                    "warn" => p.warn,
                     "error" | "fatal" => p.bad,
-                    "launcher" => p.accent,
+                    "manager" => p.accent,
                     "debug" => p.muted,
                     _ => p.fg,
                 };
