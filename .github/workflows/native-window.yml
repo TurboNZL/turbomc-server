@@ -1,0 +1,45 @@
+name: Native window try-out
+on:
+  push:
+    branches: ['claude/native-window']
+    paths: ['native/**', '.github/workflows/native-window.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target
+          key: native-${{ hashFiles('native/Cargo.*') }}
+          restore-keys: native-
+      - name: System packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool imagemagick openjdk-21-jdk-headless libxkbcommon-x11-0 libegl1 libgl1-mesa-dri
+      - name: Test and build
+        working-directory: native
+        run: |
+          cargo test --release
+          cargo build --release
+          mkdir -p out && cp target/release/turbomc-window out/turbomc-window-linux-x86_64
+      - name: Install the nightly TurboMC Server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download nightly -R "$GITHUB_REPOSITORY" -p '*.deb' -D /tmp/nightly
+          sudo apt-get install -y -qq /tmp/nightly/*.deb
+      - name: Drive the window against the real core
+        working-directory: native
+        run: |
+          export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+          PATH="$JAVA_HOME/bin:$PATH" tests/real/run.sh out/turbomc-window-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: window, path: native/out }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: native/shots }
