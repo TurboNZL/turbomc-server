@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { liveCommand, startProblem, CoreError } from './core'
+import { liveCommand, mergeHistory, startProblem, CoreError } from './core'
 
 describe('liveCommand', () => {
   it('maps the settings a running server can take at once', () => {
@@ -19,5 +19,15 @@ describe('startProblem', () => {
     expect(startProblem(new CoreError('eula'))).toEqual({ kind: 'eula' })
     expect(startProblem(new CoreError('java:21:No Java 21 found'))).toEqual({ kind: 'java', major: 21, text: 'No Java 21 found' })
     expect(startProblem(new CoreError('port in use'))).toEqual({ kind: 'other', text: 'port in use' })
+  })
+})
+
+describe('mergeHistory', () => {
+  const lines = (...t: string[]) => t.map((text) => ({ level: 'info', text }))
+  it('keeps the history when lines arrived before the page was opened', () => {
+    expect(mergeHistory(lines('a', 'b', 'c'), lines('c'))).toEqual(lines('a', 'b', 'c'))
+    expect(mergeHistory(lines('a', 'b'), lines('b', 'd'))).toEqual(lines('a', 'b', 'd'))
+    expect(mergeHistory(lines('a'), lines('d'))).toEqual(lines('a', 'd'))
+    expect(mergeHistory([], lines('d'))).toEqual(lines('d'))
   })
 })

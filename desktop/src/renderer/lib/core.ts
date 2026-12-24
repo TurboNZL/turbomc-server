@@ -47,13 +47,28 @@ export async function refreshServers() {
   try { set({ servers: await call<Server[]>('servers.list'), loaded: true }) } catch { /* the core state shows why */ }
 }
 
-/** Loads a server's saved console once (later lines arrive as events). */
+/** The saved history followed by whatever arrived live that it does not already end with. */
+export function mergeHistory(history: Line[], live: Line[]): Line[] {
+  const same = (a: Line, b: Line) => a.level === b.level && a.text === b.text
+  let n = Math.min(history.length, live.length)
+  while (n > 0 && !live.slice(0, n).every((l, i) => same(l, history[history.length - n + i]))) n--
+  return history.concat(live.slice(n))
+}
+
+const historyAsked = new Set<string>()
+/** Loads a server's saved console once (later lines arrive as events, and some may have before this). */
 export async function loadConsole(id: string) {
-  if (state.console[id]) return
+  if (historyAsked.has(id)) return
+  historyAsked.add(id)
   try {
-    const lines = await call<Line[]>('servers.console', { id, max: 1000 })
-    if (!state.console[id]) set({ console: { ...state.console, [id]: lines } })
-  } catch { set({ console: { ...state.console, [id]: [] } }) }
+    const history = await call<Line[]>('servers.console', { id, max: MAX_LINES })
+    const live = (state.console[id] ?? []).concat(pending[id] ?? [])
+    delete pending[id]
+    set({ console: { ...state.console, [id]: mergeHistory(history, live).slice(-MAX_LINES) } })
+  } catch {
+    historyAsked.delete(id)
+    set({ console: { ...state.console, [id]: state.console[id] ?? [] } })
+  }
 }
 
 const taskWaiters = new Map<number, (t: Task) => void>()

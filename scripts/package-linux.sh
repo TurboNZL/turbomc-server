@@ -135,7 +135,7 @@ Architecture: amd64
 Installed-Size: $SIZE
 Maintainer: TurboNZL <noreply@users.noreply.github.com>
 Homepage: https://github.com/TurboNZL/turbomc-server
-Depends: libc6, libstdc++6, libgcc-s1, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-xkb1, libxcb-image0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libfontconfig1, libfreetype6, libdbus-1-3, libglib2.0-0, libvulkan1, libwayland-client0, mesa-vulkan-drivers | vulkan-icd, libnss3, libgtk-3-0 | libgtk-3-0t64, libgbm1, libasound2 | libasound2t64, default-jre-headless | java-runtime-headless
+Depends: libc6, libstdc++6, libgcc-s1, libgl1, libopengl0, libegl1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-xkb1, libxcb-image0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libfontconfig1, libfreetype6, libdbus-1-3, libglib2.0-0, libvulkan1, libwayland-client0, mesa-vulkan-drivers | vulkan-icd, libnss3, libgtk-3-0 | libgtk-3-0t64, libgbm1, libasound2 | libasound2t64, default-jre-headless | java-runtime-headless
 Description: Run, update and manage Minecraft servers from one window
  TurboMC Server keeps all your Minecraft servers in one list. Install Vanilla,
  Paper, Purpur or Fabric, change versions, install Modrinth mods and plugins,

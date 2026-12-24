@@ -34,9 +34,9 @@ body { margin: 0; background: hsl(var(--bg)); color: hsl(var(--fg)); font-family
 /* the console: a fixed-width log that stays readable in every look */
 .console { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; contain: strict; }
 .console .ln { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 0.75rem; }
-.console .lv-warning { color: hsl(var(--warn)); }
+.console .lv-warn { color: hsl(var(--warn)); }
 .console .lv-error, .console .lv-fatal { color: hsl(var(--bad)); }
-.console .lv-launcher { color: hsl(var(--accent)); }
+.console .lv-manager { color: hsl(var(--accent)); }
 .console .lv-debug { color: hsl(var(--muted)); }
 
 /* the place to drop a server folder */
