@@ -31,7 +31,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download nightly -R "$GITHUB_REPOSITORY" -p '*.deb' -D /tmp/nightly
-          sudo apt-get install -y -qq /tmp/nightly/*.deb
+          # libopengl0: the core needs libOpenGL.so.0, which the nightly package does not declare (scripts/package-linux.sh)
+          sudo apt-get install -y -qq /tmp/nightly/*.deb libopengl0
       - name: Drive the window against the real core
         working-directory: native
         run: |
